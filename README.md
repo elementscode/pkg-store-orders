@@ -205,7 +205,6 @@ pages do.
 | `refundAmountOf(order: Order, lines: LineQuantity[]): number` | The amounts of the lines plus their tax. |
 | `addressLines(address: Address): string[]` | An address on the lines a label has. The last line is the country's name, "United States"; the data keeps the code. |
 | `chosenRateId(quote: Quote): string` | The shipping rate a checkout shows as chosen after a quote: the one the quote priced, or empty when no rate ships there. |
-| `keptOptions(shown: ShippingOption[], next: ShippingOption[]): ShippingOption[]` | The options of a new quote, with each option the page already shows kept as the same object, so its row stays. |
 | `listUrl(path: string, filters: Record<string, string>, page?: number): string` | The address of one page of a list, with each filter that is set. |
 | `counted(count: number, one: string, many: string): string` | A count with its noun, "1 order" or "8,928 orders". |
 | `pageNumber(value: unknown): number` | The page a query string asks for, 1 or more. |

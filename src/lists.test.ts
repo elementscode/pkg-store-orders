@@ -5,7 +5,6 @@ import {
   PaymentStatus,
   addressLines,
   chosenRateId,
-  keptOptions,
   listUrl,
 } from "./models";
 import { customers, lineFacts, listOrders, orderFacts, ordersOfUser } from "./orders";
@@ -159,25 +158,6 @@ test("lists", () => {
     assert(grown.shippingOptions.some((option) => option.id === chosenRateId(grown)), "offered");
     equal(grown.shippingCents, 0);
     equal(chosenRateId(nowhere), "");
-  });
-
-  test("a rate that stays offered after a quote keeps its row, with its new price", () => {
-    const standard = { id: "a", name: "Standard", priceCents: 900 };
-    const express = { id: "b", name: "Express", priceCents: 2400 };
-
-    const next = keptOptions(
-      [standard, express],
-      [
-        { id: "a", name: "Standard", priceCents: 0 },
-        { id: "c", name: "Courier", priceCents: 4500 },
-      ],
-    );
-
-    equal(next.map((option) => option.id), ["a", "c"]);
-    assert(next[0] === standard, "the rate that stays is the object the page shows");
-    equal(standard.priceCents, 0);
-    equal(next[1].name, "Courier");
-    equal(express.priceCents, 2400);
   });
 
   test("an address ends with the country's name, or its code when the list has none", () => {

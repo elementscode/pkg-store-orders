@@ -685,32 +685,6 @@ export function addressLines(address: Address): string[] {
 }
 
 /**
- * The shipping options of a new quote, with each option the page already
- * shows kept as the object it is, updated to its new name and price. A rate
- * that stays offered then keeps its row on the page, and only a rate that
- * is new gets a new one.
- */
-export function keptOptions(shown: ShippingOption[], next: ShippingOption[]): ShippingOption[] {
-  return next.map((option) => {
-    const kept = shown.find((each) => each.id === option.id);
-
-    if (!kept) {
-      return option;
-    }
-
-    if (kept.name !== option.name) {
-      kept.name = option.name;
-    }
-
-    if (kept.priceCents !== option.priceCents) {
-      kept.priceCents = option.priceCents;
-    }
-
-    return kept;
-  });
-}
-
-/**
  * The shipping rate a checkout shows as chosen after a quote: the rate the
  * quote priced, which is one of its options. When the rate asked for no
  * longer ships the order, the quote priced another, and that one is chosen.

@@ -19,7 +19,6 @@ import {
   ShippingOption,
   chosenRateId,
   formatMoney,
-  keptOptions,
 } from "../../models";
 import { checkoutPlace, checkoutQuote } from "../../rpc";
 import { OrderTotals } from "../../templates/order-totals";
@@ -83,15 +82,8 @@ function requote(data: CheckoutData, state: CheckoutState): void {
       form.shippingRateId || null,
     );
 
-    const shown = data.quote.shippingOptions;
-
     data.lines = summary.lines;
-
-    data.quote = {
-      ...summary.quote,
-      shippingOptions: keptOptions(shown, summary.quote.shippingOptions),
-    };
-
+    data.quote = summary.quote;
     form.shippingRateId = chosenRateId(summary.quote);
     state.error = "";
   } catch (e) {
