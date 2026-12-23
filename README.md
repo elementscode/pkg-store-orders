@@ -10,58 +10,482 @@ The package does not take payments. The app supplies three hooks,
 `startPayment`, `confirmPayment` and `refundPayment`, which call the payment
 vendor. The package imports only `@elements/app` and `@elements/ui`.
 
-## Install
+## Integration
+
+Each example below is copied from the store reference app, which builds with
+this package. Names that start with `#app/` are that app's own files.
+
+### Install
 
 ```bash Terminal
 elements install @elements/store-orders
 ```
 
+The build applies the package's migration, which creates the `storeOrders`
+schema.
+
+### Config
+
+```jsoc config.jsoc
+storeOrders: {
+  path: "/b/orders",
+  checkoutPath: "/checkout",
+  accountPath: "/account/orders",
+  confirmationPath: "/order",
+  cartPath: "/cart",
+  shopPath: "",
+  appUrl: env("APP_URL", "http://localhost:4200"),
+  currency: "USD",
+  storeName: "Store",
+  supportEmail: "hello@store.test",
+},
+```
+
+`appUrl` starts the links in the two emails and the addresses a payment
+returns to. Development runs on the second argument of `env()`, the local
+address of the app. Production needs `APP_URL` set to the site's public
+address with no slash at its end, such as `https://store.example`. No key
+is a secret. The other keys are paths, the currency, and the store's name
+and support address as the emails print them.
+
+### Setup
+
 ```ts setup/packages.ts
 import config from "#config";
+import * as email from "@elements/email";
 import * as storeOrders from "@elements/store-orders";
-import { StoreOrdersAction } from "@elements/store-orders";
+import OrderConfirmationEmail from "#app/emails/order-confirmation";
+import OrderShippedEmail from "#app/emails/order-shipped";
+import { authorizeOrders } from "#app/shared/store-guard";
+import {
+  cartLines,
+  cartLinesOfToken,
+  cartToken,
+  confirmPayment,
+  currentUserEmail,
+  currentUserId,
+  holdStock,
+  orderCanceled,
+  orderPaid,
+  orderRefunded,
+  refundPayment,
+  startPayment,
+} from "#app/shared/wiring";
 
+// An order is placed from the cart, holds its stock, is paid through the
+// functions in app/shared/payment.ts, and reports each step: a paid order
+// sells its stock and posts to the ledger, and a refund posts the sale's
+// entry in reverse and puts the units back. The two emails are sent after
+// the payment or the shipment is committed. onFulfilled is not passed: a
+// shipment changes no stock and no books, because both moved when the
+// order was paid.
 storeOrders.configure(config.storeOrders, {
-  authorize: (action) => {
-    switch (action) {
-      case StoreOrdersAction.Shop:
-        return true;
-
-      case StoreOrdersAction.ReadOwn:
-        return session.isLoggedIn();
-
-      default:
-        return hasRole("staff");
-    }
-  },
-  currentUserId: () => (session.isLoggedIn() ? session.userId() : null),
-  currentUserEmail: () => currentUser()?.email ?? null,
-  cartLines: (req) => linesOfCart(cart.tokenOf(req)),
-  cartLinesOfToken: (token) => linesOfCart(token),
-  cartToken: (req) => cart.tokenOf(req),
-  startPayment: (order, urls) => payments.start(order, urls),
-  confirmPayment: (vendorId, order) => payments.confirm(vendorId, order),
-  refundPayment: (order, amountCents) => payments.refund(order, amountCents),
-  onPlaced: (order) => inventory.reserve(order.id, order.lines),
-  onPaid: (order) => inventory.commit(order.id),
-  onCanceled: (order) => inventory.release(order.id),
-  onRefunded: (refund) => restock(refund),
+  authorize: authorizeOrders,
+  currentUserId,
+  currentUserEmail,
+  cartLines,
+  cartToken,
+  cartLinesOfToken,
+  startPayment,
+  confirmPayment,
+  refundPayment,
+  onPlaced: holdStock,
+  onPaid: orderPaid,
+  onRefunded: orderRefunded,
+  onCanceled: orderCanceled,
   onConfirmationEmail: (data) => {
-    email({
+    email.send({
       to: data.to,
       subject: data.subject,
-      body: new OrderConfirmationEmail({ data }),
+      body: new OrderConfirmationEmail({ layout: email.layoutData(), data }),
+      kind: "transactional",
+      userId: data.userId ?? undefined,
+      idempotencyKey: `store-order-confirmation:${data.orderId}`,
     });
   },
   onShippedEmail: (data) => {
-    email({ to: data.to, subject: data.subject, body: new OrderShippedEmail({ data }) });
+    email.send({
+      to: data.to,
+      subject: data.subject,
+      body: new OrderShippedEmail({ layout: email.layoutData(), data }),
+      kind: "transactional",
+      userId: data.userId ?? undefined,
+      idempotencyKey: `store-order-shipped:${data.fulfillmentId}`,
+    });
   },
 });
 ```
 
-`hasRole`, `currentUser`, `linesOfCart`, `payments` and `restock` are the
-app's own functions. `OrderConfirmationEmail` and `OrderShippedEmail` are the
-app's own email templates, shown under Emails below.
+The checkout needs `cartLines`, `cartToken`, `cartLinesOfToken`,
+`startPayment` and `confirmPayment`. Each hook the app passes is shown under
+Connections below.
+
+The `authorize` hook returns `true` to allow an action. The store app keeps
+one row for each action. A shopper checks out signed out, a customer reads
+their own orders signed in, and the merchant's pages need a role:
+
+```ts app/shared/store-guard.ts
+import * as auth from "@elements/auth";
+import { StoreOrdersAction } from "@elements/store-orders/models";
+import { OWNER, STAFF } from "./access";
+
+const ANYONE = "anyone";
+const SIGNED_IN = "signed in";
+
+type Rule = string[] | typeof ANYONE | typeof SIGNED_IN;
+
+const ORDERS: Record<StoreOrdersAction, Rule> = {
+  [StoreOrdersAction.Shop]: ANYONE,
+  [StoreOrdersAction.ReadOwn]: SIGNED_IN,
+  [StoreOrdersAction.Read]: STAFF,
+  [StoreOrdersAction.Fulfill]: STAFF,
+  [StoreOrdersAction.Refund]: STAFF,
+  [StoreOrdersAction.ManageSettings]: OWNER,
+};
+
+/* True when the current session passes a rule. It throws when it does not. */
+function passes(rule: Rule): boolean {
+  if (rule === ANYONE) {
+    return true;
+  }
+
+  if (rule === SIGNED_IN) {
+    auth.requireUser();
+
+    return true;
+  }
+
+  auth.requireRoles(rule);
+
+  return true;
+}
+
+/** @server */
+export function authorizeOrders(action: StoreOrdersAction): boolean {
+  return passes(ORDERS[action]);
+}
+```
+
+`STAFF` is `["staff"]` and `OWNER` is `["staff", "owner"]`, exported from the
+app's `app/shared/access.ts`. `auth.requireUser` and `auth.requireRoles` are
+functions of `@elements/auth`. They throw `AuthError` when nobody is signed
+in and `ForbiddenError` when a role is missing.
+
+### Routes
+
+The checkout, the confirmation page and a customer's orders are on the
+customer site. The merchant's pages are under `/b`.
+
+```ts index.ts
+import checkout from "#app/pages/checkout/form";
+import checkoutReturn from "#app/pages/checkout/return";
+import orderConfirmation from "#app/pages/order";
+import accountOrders from "#app/pages/account/orders";
+import accountOrder from "#app/pages/account/order";
+import orders from "#app/pages/b/orders";
+import order from "#app/pages/b/order";
+import customers from "#app/pages/b/customers";
+import shippingRates from "#app/pages/b/shipping-rates";
+import taxRates from "#app/pages/b/tax-rates";
+
+app.route("/checkout", checkout);
+app.route("/checkout/return", checkoutReturn);
+app.route("/order/:token", orderConfirmation);
+app.route("/account/orders", accountOrders);
+app.route("/account/orders/:number", accountOrder);
+app.route("/b/orders", orders);
+app.route("/b/orders/:number", order);
+app.route("/b/customers", customers);
+app.route("/b/settings/shipping", shippingRates);
+app.route("/b/settings/tax", taxRates);
+```
+
+Each route is a wrapper page of two files. The wrapper calls the package's
+`load` and puts the package's template in the app's layout:
+
+```ts app/pages/checkout/form/index.ts
+import { Request, Response } from "@elements/app";
+import load from "@elements/store-orders/pages/checkout";
+import { frameFor } from "#app/shared/frame-for";
+import html from "./template";
+
+/* Checkout: contact, address, shipping and the order's total. */
+export default function route(req: Request, res: Response) {
+  return new html({
+    data: load(req, res),
+    frame: frameFor(req),
+  });
+}
+```
+
+```ehtml app/pages/checkout/form/template.ehtml
+import "./style.css";
+import favicon from "#app/shared/assets/favicons/favicon.svg";
+import type { CheckoutData } from "@elements/store-orders/pages/checkout";
+import { Checkout } from "@elements/store-orders/pages/checkout/template";
+import { EMPTY_FRAME, StoreFrame } from "#app/shared/frame";
+import { PublicLayout } from "#app/shared/templates/public-layout";
+
+<html lang="en" class="page-checkout-form" (
+  frame: StoreFrame = EMPTY_FRAME,
+  data: CheckoutData,
+)>
+  <head>
+    <title>{data.title} | Store</title>
+    <link rel="icon" type="image/svg+xml" href={favicon} />
+  </head>
+  <body>
+    <PublicLayout {frame}>
+      <div class="page-shell shop-page">
+        <Checkout {data} />
+      </div>
+    </PublicLayout>
+  </body>
+</html>
+```
+
+`frameFor`, `StoreFrame` and `PublicLayout` are the store app's header with
+the cart drawer, shown in the README of `@elements/store-cart`. A wrapper of
+a merchant's page uses the app's sidebar layout:
+
+```ts app/pages/b/customers/index.ts
+import { Request, Response } from "@elements/app";
+import load from "@elements/store-orders/pages/customers";
+import { shellFor } from "#app/shared/shell";
+import html from "./template";
+
+export default function route(req: Request, res: Response) {
+  return new html({
+    shell: shellFor(req),
+    // The heading is the page's name in the sidebar.
+    data: { ...load(req, res), title: "Customers" },
+  });
+}
+```
+
+The other wrappers have the same two files with the folder, tag and data
+type of their row in the Pages table.
+
+### Menu
+
+The menu is the `AREAS` list of the app's
+`app/shared/templates/site-layout/index.ehtml`. The entries of the
+merchant's four pages:
+
+```ts app/shared/templates/site-layout/index.ehtml
+{ page: "orders", label: "Orders", href: "/b/orders", icon: "inbox" },
+{ page: "customers", label: "Customers", href: "/b/customers", icon: "user" },
+{ page: "shipping", label: "Shipping Rates", href: "/b/settings/shipping", icon: "globe" },
+{ page: "tax", label: "Tax Rates", href: "/b/settings/tax", icon: "hash" },
+```
+
+The page of one order has no entry: the orders page links to it. On the
+customer site, the footer of the store app's public layout links to
+`/account/orders` as "Order history", and the cart's Checkout buttons link
+to `/checkout`.
+
+### Connections
+
+The functions below are in the store app's `app/shared/wiring.ts`, which
+imports each package under its name:
+
+```ts app/shared/wiring.ts
+import * as auth from "@elements/auth";
+import * as accountingLedger from "@elements/accounting-ledger";
+import * as storeInventory from "@elements/store-inventory";
+import type { Order, PaidResult, PaymentUrls, Refund, RefundResult } from "@elements/store-orders/models";
+import { orderPaidPosting, orderRefundPosting } from "./books/postings";
+import * as payment from "./payment";
+import type { PaymentOrder } from "./payment";
+```
+
+**Payment, through `startPayment`, `confirmPayment` and `refundPayment`.**
+The package takes no payment and has no payment page. The app supplies the
+three hooks. In the store app they call `app/shared/payment.ts`, which pays
+through Stripe Checkout when `STRIPE_SECRET_KEY` is set and through the
+app's own test payment page at `/checkout/test-payment` when it is not, so
+the app takes an order in development with no key:
+
+```ts app/shared/wiring.ts
+/** An order as the payment sees it. */
+export function paymentOrderOf(order: Order): PaymentOrder {
+  return {
+    id: order.id,
+    number: order.number,
+    token: order.token,
+    email: order.email,
+    currency: order.currency,
+    lines: order.lines.map((line) => {
+      return {
+        name: line.title,
+        description: line.variantTitle,
+        unitCents: line.unitPriceCents,
+        quantity: line.quantity,
+      };
+    }),
+    shippingName: order.shippingRateName,
+    shippingCents: order.shippingCents,
+    taxCents: order.taxCents,
+    totalCents: order.totalCents,
+  };
+}
+
+export async function startPayment(order: Order, urls: PaymentUrls): Promise<{ url: string }> {
+  return await payment.startPayment(paymentOrderOf(order), urls);
+}
+
+export async function confirmPayment(reference: string, order: Order): Promise<PaidResult> {
+  return await payment.confirmPayment(reference, paymentOrderOf(order));
+}
+
+export async function refundPayment(order: Order, amountCents: number): Promise<RefundResult> {
+  if (!order.vendorId) {
+    throw new payment.PaymentError(`Order #${order.number} has no payment to refund.`);
+  }
+
+  return await payment.refundPayment(order.vendorId, amountCents);
+}
+```
+
+A payment vendor's webhook records a payment with
+`storeOrders.recordPayment(order.id, paid)`, where `paid` is the
+`PaidResult` the app's `confirmPayment` returned. Recording the same
+`vendorId` twice changes nothing, so the webhook and the return page can
+both record a payment.
+
+**`@elements/store-cart`, through `cartLines`, `cartToken` and
+`cartLinesOfToken`.** The checkout asks what the shopper is buying. The
+README of `@elements/store-cart` shows the three functions, and the wrapper
+of the confirmation page that marks a paid order's cart ordered.
+
+**`@elements/store-inventory` and `@elements/accounting-ledger`, through
+`onPlaced`, `onPaid`, `onRefunded` and `onCanceled`.** Each hook runs
+inside the package's transaction, so a paid order always has its stock
+movement and its journal entry. `holdStock`, `sellStock` and `orderCanceled`
+are shown in the README of `@elements/store-inventory`:
+
+```ts app/shared/wiring.ts
+export function orderPaid(order: Order): void {
+  const paidAt = order.paidAt ?? new Date();
+
+  sellStock(order, paidAt);
+
+  accountingLedger.post(
+    orderPaidPosting({
+      id: order.id,
+      number: order.number,
+      paidOn: dayOf(paidAt),
+      subtotalCents: order.subtotalCents,
+      shippingCents: order.shippingCents,
+      taxCents: order.taxCents,
+      feeCents: order.processorFeeCents ?? 0,
+    }),
+  );
+}
+
+/* The units a refund puts back on the shelf: its lines, or every line of the order when it names none. */
+function restockLines(refund: Refund, order: Order): { variantId: string; quantity: number }[] {
+  const lines = refund.lines.length > 0
+    ? refund.lines
+    : order.lines.map((line) => ({ lineId: line.id, quantity: line.quantity }));
+
+  return lines.flatMap((each) => {
+    const line = order.lines.find((candidate) => candidate.id === each.lineId);
+
+    return line && each.quantity > 0 ? [{ variantId: line.variantId, quantity: each.quantity }] : [];
+  });
+}
+
+export function orderRefunded(refund: Refund, order: Order): void {
+  const split = splitRefund(order, { amountCents: refund.amountCents, goodsCents: goodsOf(refund, order) });
+
+  accountingLedger.post(
+    orderRefundPosting({
+      id: refund.id,
+      orderNumber: order.number,
+      refundedOn: dayOf(refund.refundedAt),
+      amountCents: refund.amountCents,
+      taxCents: split.taxCents,
+      shippingCents: split.shippingCents,
+      feeRefundedCents: refund.feeRefundedCents,
+    }),
+  );
+
+  if (refund.restocked) {
+    storeInventory.restock(order.id, restockLines(refund, order), {
+      note: `Refund, order #${order.number}`,
+      at: refund.refundedAt,
+    });
+  }
+}
+```
+
+`orderPaidPosting` and `orderRefundPosting` are the store app's functions
+that return the journal entry of a sale and of a refund, in
+`app/shared/books/postings.ts`. `dayOf`, `splitRefund` and `goodsOf` are
+functions of the same `wiring.ts`: the calendar day of a time, and the
+parts of a refund that are goods, tax and shipping.
+
+**`@elements/email`, through `onConfirmationEmail` and `onShippedEmail`.**
+The package writes the body of each email and the app wraps the body in an
+`@email` template of its own. The `configure` call above sends both. The
+confirmation template:
+
+```ehtml app/emails/order-confirmation/index.ehtml
+import "./style.css";
+import type { LayoutData } from "@elements/email/models";
+import { Layout } from "@elements/email/emails/layout/template";
+import type { OrderConfirmationData } from "@elements/store-orders/models";
+import { OrderConfirmationBody } from "@elements/store-orders/emails/order-confirmation/template";
+
+/**
+ * The email a customer gets when their order is paid: its lines, its
+ * totals and where it ships.
+ *
+ * @email
+ */
+<html lang="en" (
+  layout: LayoutData,
+  data: OrderConfirmationData,
+)>
+  <head>
+    <title>{data.subject}</title>
+  </head>
+  <body class="email order-confirmation">
+    <Layout data={layout}>
+      <OrderConfirmationBody {data} />
+    </Layout>
+  </body>
+</html>
+```
+
+The shipped template is the same with `OrderShippedData` and
+`<OrderShippedBody>` from
+`@elements/store-orders/emails/order-shipped/template`.
+
+**`@elements/auth`, through `currentUserId` and `currentUserEmail`.**
+
+```ts app/shared/wiring.ts
+export function currentUserId(): string | null {
+  return auth.currentUser()?.id ?? null;
+}
+
+export function currentUserEmail(): string | null {
+  return auth.currentUser()?.email ?? null;
+}
+```
+
+An order placed signed out joins an account when the app calls
+`linkOrdersToUser`. The store app calls it in the route of the customer's
+account page, with the user `auth.requireUser()` returns:
+
+```ts app/pages/account/home/index.ts
+storeOrders.linkOrdersToUser(user.email, user.id);
+```
+
+**`@elements/metrics-store`.** Its `orders` and `lines` hooks call
+`storeOrders.orderFacts` and `storeOrders.lineFacts`. The README of
+`@elements/metrics-store` shows both.
 
 ## Tables
 
@@ -107,9 +531,10 @@ exported from `@elements/store-orders/models`.
 An order is `fulfilled` when at least one unit shipped and every unit of
 every line was shipped or refunded.
 
-## Options
+## Configuration
 
-`configure(opts?: StoreOrdersOptions, hooks?: StoreOrdersHooks): void`
+`configure(opts?: StoreOrdersOptions, hooks?: StoreOrdersHooks): void` is
+called in the app's `setup/packages.ts`. "Integration" above shows the call.
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -139,18 +564,6 @@ without `await`. Each `on` hook is called inside the transaction of the
 function that reports it, so a throw from the hook undoes the package's
 write too.
 
-`authorize` must return `true` to allow an action:
-
-```ts setup/packages.ts
-authorize: (action) => {
-  if (action === StoreOrdersAction.Shop) {
-    return true;
-  }
-
-  return hasRole("staff");
-},
-```
-
 | Hook | Type | Called |
 |---|---|---|
 | `authorize` | `(action: StoreOrdersAction) => boolean \| Promise<boolean>` | First, by every page's `load` and every `@rpc` function. It must return `true` to allow the action. `false`, no return value, any other value and no hook all refuse with `ForbiddenError`. An error the hook throws passes through unchanged. |
@@ -179,7 +592,18 @@ interface PaymentUrls { successUrl: string; cancelUrl: string }
 `successUrl` is `${appUrl}${checkoutPath}/return?order=<token>` and
 `cancelUrl` is `${appUrl}${checkoutPath}?canceled=<token>`.
 
-## Functions
+## Permissions
+
+| `StoreOrdersAction` | Guards |
+|---|---|
+| `Shop` | The `checkout`, `checkout-return` and `confirmation` pages, `checkoutQuote`, `checkoutSaveDraft`, `checkoutPlace`. A signed-out shopper checks out when the app's hook returns `true` for it. |
+| `ReadOwn` | The `account-orders` and `account-order` pages. |
+| `Read` | The `orders`, `order` and `customers` pages. |
+| `Fulfill` | `fulfillOrder`, and the Fulfill button of the `order` page. |
+| `Refund` | `refundOrder`, and the Refund button of the `order` page. |
+| `ManageSettings` | The `shipping-rates` and `tax-rates` pages, `updateShippingRate`, `deleteShippingRate`, `updateTaxRate`, `deleteTaxRate`. |
+
+## Exports
 
 All carry the `@server` build tag and are exported from
 `@elements/store-orders`. None calls `authorize`: the `@rpc` functions of the
@@ -189,7 +613,7 @@ pages do.
 |---|---|
 | `quote(input: QuoteInput): Quote` | Prices lines for a country and region: the shipping rates that apply, the shipping line, each tax line and the total. |
 | `placeOrder(input: PlaceOrderInput): Order` | Writes the order and the `placed` event and calls `onPlaced`, in one transaction. `at` dates a historical order. `cartToken` is stored on the order. |
-| `placeCartOrder(input: PlaceOrderInput): Order` | The order a checkout continues to payment with. When the cart of `cartToken` has an order waiting for payment that is the same buyer, address, lines, shipping rate and total, it returns that order and writes nothing. When something changed, it cancels the waiting order and places a new one in one transaction. A cart has one waiting order at most, so its stock is held once. |
+| `placeCartOrder(input: PlaceOrderInput): Order` | The order a checkout continues to payment with. When the cart of `cartToken` has an order waiting for payment that is the same buyer, address, lines, shipping rate and total, it returns that order and writes nothing. When one of those five differs, it cancels the waiting order and places a new one in one transaction. A cart has one waiting order at most, so its stock is held once. |
 | `pendingOrderOfCart(cartToken: string): Order \| null` | The newest order of a cart that is neither paid nor canceled. |
 | `beginPayment(orderId: string): { url: string }` | Calls `startPayment` and returns the payment page's address. |
 | `confirmReturn(token: string, vendorId: string): Order` | Calls `confirmPayment`, and `recordPayment` when the hook says the payment was made. |
@@ -232,17 +656,6 @@ as its own tax line. A rate is charged on the lines and, when
 `appliesToShipping` is set, on shipping. Each tax line is rounded once for the
 order.
 
-## Actions
-
-| `StoreOrdersAction` | Guards |
-|---|---|
-| `Shop` | The `checkout`, `checkout-return` and `confirmation` pages, `checkoutQuote`, `checkoutSaveDraft`, `checkoutPlace`. A signed-out shopper checks out when the app's hook returns `true` for it. |
-| `ReadOwn` | The `account-orders` and `account-order` pages. |
-| `Read` | The `orders`, `order` and `customers` pages. |
-| `Fulfill` | `fulfillOrder`, and the Fulfill button of the `order` page. |
-| `Refund` | `refundOrder`, and the Refund button of the `order` page. |
-| `ManageSettings` | The `shipping-rates` and `tax-rates` pages, `updateShippingRate`, `deleteShippingRate`, `updateTaxRate`, `deleteTaxRate`. |
-
 ## Pages
 
 Each page is a folder under `src/pages`. `load(req, res)` is imported from
@@ -250,21 +663,22 @@ Each page is a folder under `src/pages`. `load(req, res)` is imported from
 `@elements/store-orders/pages/<folder>/template`. The template takes one
 attribute, `data`.
 
-| Folder | Tag | Data type | Route | `load` reads | Menu label, icon |
-|---|---|---|---|---|---|
-| `orders` | `<Orders>` | `OrdersData` | `/orders` | query `q`, `payment`, `fulfillment`, `from`, `to`, `page` | Orders, `inbox` |
-| `order` | `<Order>` | `OrderData` | `/orders/:number` | `params.number` | |
-| `customers` | `<Customers>` | `CustomersData` | `/orders/customers` | query `q`, `page`, and the request's path | Customers, `user` |
-| `shipping-rates` | `<ShippingRates>` | `ShippingRatesData` | `/settings/shipping` | | Shipping, `globe` |
-| `tax-rates` | `<TaxRates>` | `TaxRatesData` | `/settings/taxes` | | Taxes, `hash` |
-| `checkout` | `<Checkout>` | `CheckoutData` | `/checkout` | query `canceled`, the `cartLines`, `cartToken`, `currentUserId` and `currentUserEmail` hooks | |
-| `checkout-return` | `<CheckoutReturn>` | `CheckoutReturnData` | `/checkout/return` | query `order` and `reference` (or `session_id`, `payment_intent`, `payment`, `ref`, `id`) | |
-| `confirmation` | `<Confirmation>` | `ConfirmationData` | `/order/:token` | `params.token` | |
-| `account-orders` | `<AccountOrders>` | `AccountOrdersData` | `/account/orders` | query `page`, the `currentUserId` hook | Orders, `list` |
-| `account-order` | `<AccountOrder>` | `AccountOrderData` | `/account/orders/:number` | `params.number`, the `currentUserId` hook | |
+| Folder | Tag | Data type | Route | `load` reads |
+|---|---|---|---|---|
+| `orders` | `<Orders>` | `OrdersData` | `${path}` | query `q`, `payment`, `fulfillment`, `from`, `to`, `page` |
+| `order` | `<Order>` | `OrderData` | `${path}/:number` | `params.number` |
+| `customers` | `<Customers>` | `CustomersData` | any path | query `q`, `page`, and the request's path |
+| `shipping-rates` | `<ShippingRates>` | `ShippingRatesData` | any path | |
+| `tax-rates` | `<TaxRates>` | `TaxRatesData` | any path | |
+| `checkout` | `<Checkout>` | `CheckoutData` | `${checkoutPath}` | query `canceled`, the `cartLines`, `cartToken`, `currentUserId` and `currentUserEmail` hooks |
+| `checkout-return` | `<CheckoutReturn>` | `CheckoutReturnData` | `${checkoutPath}/return` | query `order` and `reference` (or `session_id`, `payment_intent`, `payment`, `ref`, `id`) |
+| `confirmation` | `<Confirmation>` | `ConfirmationData` | `${confirmationPath}/:token` | `params.token` |
+| `account-orders` | `<AccountOrders>` | `AccountOrdersData` | `${accountPath}` | query `page`, the `currentUserId` hook |
+| `account-order` | `<AccountOrder>` | `AccountOrderData` | `${accountPath}/:number` | `params.number`, the `currentUserId` hook |
 
-Route `/orders/customers` before `/orders/:number`. Each icon is a name
-`<Icon>` of `@elements/ui` has.
+An app that routes the `customers` page under `${path}` routes it before
+`${path}/:number`. The routes, the menu entries and a wrapper page are under
+"Integration".
 
 The three lists that grow with the store, `orders`, `customers` and
 `account-orders`, read one page of rows and a count from the database. The
@@ -280,7 +694,7 @@ What a shopper enters at checkout is kept by a draft as they move between
 fields, and by the order after "Continue to payment". Neither is kept by the
 browser. Each time a field changes (the `change` event of an input or a
 select, or a shipping rate chosen), the page calls `checkoutSaveDraft` with
-the whole form, and the cart's row in `checkoutDrafts` is written. Nothing on
+every field of the form, and the cart's row in `checkoutDrafts` is written. Nothing on
 the page waits for a save, and a save that fails is sent again with the next
 change. A reload, or leaving and coming back before any order is placed,
 starts the form with the draft, complete or not. "Continue to payment" places
@@ -305,34 +719,14 @@ payment. `account-order` answers not found for an order of another user.
 The customer pages receive a `CustomerOrder`, which has no payment vendor id,
 no processing fee and no timeline.
 
-```ts app/pages/orders/index.ts
-import { Request, Response } from "@elements/app";
-import load from "@elements/store-orders/pages/orders";
-import html from "./template";
+## Templates
 
-export default function route(req: Request, res: Response) {
-  return new html({
-    data: load(req, res),
-  });
-}
-```
-
-```ehtml app/pages/orders/template.ehtml
-import type { OrdersData } from "@elements/store-orders/pages/orders";
-import { Orders } from "@elements/store-orders/pages/orders/template";
-import { SiteLayout } from "#app/shared/templates/site-layout";
-
-<html lang="en" (data: OrdersData)>
-  <head>
-    <title>{data.title}</title>
-  </head>
-  <body>
-    <SiteLayout>
-      <Orders {data} />
-    </SiteLayout>
-  </body>
-</html>
-```
+| Import | Tag | Attributes |
+|---|---|---|
+| `@elements/store-orders/templates/order-status` | `<PaymentBadge>` | `status: PaymentStatus`, `canceled?: boolean` |
+| `@elements/store-orders/templates/order-status` | `<FulfillmentBadge>` | `status: FulfillmentStatus` |
+| `@elements/store-orders/templates/order-totals` | `<OrderTotals>` | `subtotalCents`, `shippingCents`, `shippingName`, `taxLines`, `totalCents`, `currency`, `refundedCents?` |
+| `@elements/store-orders/templates/order-receipt` | `<OrderReceipt>` | `order: CustomerOrder` |
 
 ## Emails
 
@@ -351,32 +745,9 @@ Both data types have `to`, `subject`, `orderId`, `userId`, `storeName`,
 `OrderConfirmationData` adds `currency`, `lines`, `totals` and `shipTo`.
 `OrderShippedData` adds `fulfillmentId`, `carrier`, `lines`,
 `trackingNumber` and `trackingUrl`. The two buttons have the class `button`,
-which the app's email stylesheet styles.
-
-```ehtml app/emails/order-confirmation/index.ehtml
-import "./style.css";
-import type { OrderConfirmationData } from "@elements/store-orders/models";
-import { OrderConfirmationBody } from "@elements/store-orders/emails/order-confirmation/template";
-
-/** @email */
-<html (data: OrderConfirmationData)>
-  <body class="email order-confirmation">
-    <div class="email-wrap">
-      <OrderConfirmationBody {data} />
-    </div>
-  </body>
-</html>
-```
+which the app's email stylesheet styles. "Integration" shows the app's
+`@email` template around a body and the two hooks that send it.
 
 The hook runs in the request that recorded the payment or the shipment. An
 app that wants the email retried schedules a job in the hook and sends from
 the job.
-
-## Templates
-
-| Import | Tag | Attributes |
-|---|---|---|
-| `@elements/store-orders/templates/order-status` | `<PaymentBadge>` | `status: PaymentStatus`, `canceled?: boolean` |
-| `@elements/store-orders/templates/order-status` | `<FulfillmentBadge>` | `status: FulfillmentStatus` |
-| `@elements/store-orders/templates/order-totals` | `<OrderTotals>` | `subtotalCents`, `shippingCents`, `shippingName`, `taxLines`, `totalCents`, `currency`, `refundedCents?` |
-| `@elements/store-orders/templates/order-receipt` | `<OrderReceipt>` | `order: CustomerOrder` |
