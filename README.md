@@ -12,8 +12,8 @@ vendor. The package imports only `@elements/app` and `@elements/ui`.
 
 ## Integration
 
-Each example below is copied from the store reference app, which builds with
-this package. Names that start with `#app/` are that app's own files.
+Each example below is copied from the store scaffold, which builds with
+this package. Names that start with `#app/` are that scaffold's own files.
 
 ### Install
 
@@ -24,7 +24,7 @@ elements install @elements/store-orders
 The build applies the package's migration, which creates the `storeOrders`
 schema.
 
-### Config
+### Config Keys
 
 ```jsoc config.jsoc
 storeOrders: {
@@ -118,9 +118,9 @@ storeOrders.configure(config.storeOrders, {
 
 The checkout needs `cartLines`, `cartToken`, `cartLinesOfToken`,
 `startPayment` and `confirmPayment`. Each hook the app passes is shown under
-Connections below.
+"Hooks" below.
 
-The `authorize` hook returns `true` to allow an action. The store app keeps
+The `authorize` hook returns `true` to allow an action. The store scaffold keeps
 one row for each action. A shopper checks out signed out, a customer reads
 their own orders signed in, and the merchant's pages need a role:
 
@@ -244,7 +244,7 @@ import { PublicLayout } from "#app/shared/templates/public-layout";
 </html>
 ```
 
-`frameFor`, `StoreFrame` and `PublicLayout` are the store app's header with
+`frameFor`, `StoreFrame` and `PublicLayout` are the store scaffold's header with
 the cart drawer, shown in the README of `@elements/store-cart`. A wrapper of
 a merchant's page uses the app's sidebar layout:
 
@@ -280,13 +280,13 @@ merchant's four pages:
 ```
 
 The page of one order has no entry: the orders page links to it. On the
-customer site, the footer of the store app's public layout links to
+customer site, the footer of the store scaffold's public layout links to
 `/account/orders` as "Order history", and the cart's Checkout buttons link
 to `/checkout`.
 
-### Connections
+### Hooks
 
-The functions below are in the store app's `app/shared/wiring.ts`, which
+The functions below are in the store scaffold's `app/shared/wiring.ts`, which
 imports each package under its name:
 
 ```ts app/shared/wiring.ts
@@ -301,7 +301,7 @@ import type { PaymentOrder } from "./payment";
 
 **Payment, through `startPayment`, `confirmPayment` and `refundPayment`.**
 The package takes no payment and has no payment page. The app supplies the
-three hooks. In the store app they call `app/shared/payment.ts`, which pays
+three hooks. In the store scaffold they call `app/shared/payment.ts`, which pays
 through Stripe Checkout when `STRIPE_SECRET_KEY` is set and through the
 app's own test payment page at `/checkout/test-payment` when it is not, so
 the app takes an order in development with no key:
@@ -420,7 +420,7 @@ export function orderRefunded(refund: Refund, order: Order): void {
 }
 ```
 
-`orderPaidPosting` and `orderRefundPosting` are the store app's functions
+`orderPaidPosting` and `orderRefundPosting` are the store scaffold's functions
 that return the journal entry of a sale and of a refund, in
 `app/shared/books/postings.ts`. `dayOf`, `splitRefund` and `goodsOf` are
 functions of the same `wiring.ts`: the calendar day of a time, and the
@@ -476,7 +476,7 @@ export function currentUserEmail(): string | null {
 ```
 
 An order placed signed out joins an account when the app calls
-`linkOrdersToUser`. The store app calls it in the route of the customer's
+`linkOrdersToUser`. The store scaffold calls it in the route of the customer's
 account page, with the user `auth.requireUser()` returns:
 
 ```ts app/pages/account/home/index.ts
