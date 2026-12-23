@@ -1,0 +1,267 @@
+# @elements/store-orders
+
+Orders for a store: the checkout, the order a customer places, its payment,
+its shipments, its refunds, and the merchant pages that manage them. An order
+is a document. Its lines, addresses, shipping line and tax lines are copied
+when it is placed, so it reads the same after the catalog, the rates or the
+customer's address change.
+
+The package does not take payments. The app supplies three hooks,
+`startPayment`, `confirmPayment` and `refundPayment`, which call the payment
+vendor. The package imports only `@elements/app` and `@elements/ui`.
+
+## Install
+
+```bash Terminal
+elements install @elements/store-orders
+```
+
+```ts setup/packages.ts
+import config from "#config";
+import * as storeOrders from "@elements/store-orders";
+import { StoreOrdersAction } from "@elements/store-orders";
+
+storeOrders.configure(config.storeOrders, {
+  authorize: (action) => {
+    switch (action) {
+      case StoreOrdersAction.Shop:
+        return true;
+
+      case StoreOrdersAction.ReadOwn:
+        return session.isLoggedIn();
+
+      default:
+        return hasRole("staff");
+    }
+  },
+  currentUserId: () => (session.isLoggedIn() ? session.userId() : null),
+  currentUserEmail: () => currentUser()?.email ?? null,
+  cartLines: (req) => linesOfCart(cart.tokenOf(req)),
+  cartLinesOfToken: (token) => linesOfCart(token),
+  cartToken: (req) => cart.tokenOf(req),
+  startPayment: (order, urls) => payments.start(order, urls),
+  confirmPayment: (reference, order) => payments.confirm(reference, order),
+  refundPayment: (order, amountCents) => payments.refund(order, amountCents),
+  onPlaced: (order) => inventory.reserve(order.id, order.lines),
+  onPaid: (order) => inventory.commit(order.id),
+  onCanceled: (order) => inventory.release(order.id),
+  onRefunded: (refund) => restock(refund),
+  sendEmail: email.send,
+});
+```
+
+`hasRole`, `currentUser`, `linesOfCart`, `payments` and `restock` are the
+app's own functions.
+
+## Tables
+
+All tables are in the Postgres schema `storeOrders`. One migration creates
+them, and every statement in it can run twice. Money is an integer number of cents
+in `bigint`.
+
+| Table | Columns |
+|---|---|
+| `orders` | `number` (from the sequence `orderNumbers`, starting at 1001, unique), `userId` (bare uuid of the app's user, or null for a guest), `email`, `currency`, `placedAt`, `shippingRateName` and `shippingCents` (copied), `paidAt`, `paidCents`, `processorFeeCents`, `paymentVendor`, `paymentReference` (all five null until paid; vendor and reference unique together), `canceledAt` (never set on a paid order), `token` (random, unique) |
+| `addresses` | `orderId`, `kind`, `name`, `line1`, `line2`, `city`, `region`, `postalCode`, `country` (two capital letters); unique `(orderId, kind)`; copied |
+| `lines` | `orderId`, `variantId` (bare uuid of the catalog's variant), `title`, `variantTitle`, `sku`, `unitPriceCents`, `quantity`, `position`, `amountCents` (generated); copied |
+| `taxLines` | `orderId`, `name`, `rateBasisPoints`, `amountCents`; copied |
+| `fulfillments` | `orderId`, `carrier`, `trackingNumber`, `shippedAt` |
+| `fulfillmentLines` | `fulfillmentId`, `lineId`, `quantity`. A trigger refuses a line of another order, and shipping more of a line than was ordered less refunded. |
+| `refunds` | `orderId`, `amountCents`, `reason`, `vendorId` (the refund's id at the payment vendor, unique), `feeRefundedCents`, `refundedAt`, `restocked`. A trigger refuses a refund of an unpaid order, and refunds that add up to more than was paid. |
+| `refundLines` | `refundId`, `lineId`, `quantity`. A trigger refuses a line of another order, and refunding more units than were ordered. |
+| `events` | `orderId`, `kind`, `occurredAt`, `userId`, `note`: the timeline |
+| `shippingRates` | `name`, `countries` (`text[]`, empty for every country), `minOrderCents`, `maxOrderCents` (null for no limit), `priceCents`, `position`, `active` |
+| `taxRates` | `country`, `region` (null for a rate charged in every region of the country), `name`, `rateBasisPoints`, `appliesToShipping`; unique `(country, region)` |
+
+The view `orderTotals` has one row for each order with `customerName`,
+`units`, `subtotalCents`, `taxCents`, `totalCents`, `refundedCents`,
+`paymentStatus` and `fulfillmentStatus`. Those values are computed from the
+order's rows and are stored nowhere. Every list, filter and page reads them
+from the view.
+
+## Enums
+
+Each is a Postgres enum type in `storeOrders` and a string TypeScript enum
+exported from `@elements/store-orders/models`.
+
+| TypeScript | Postgres | Labels |
+|---|---|---|
+| `AddressKind` | `addressKind` | `shipping`, `billing` |
+| `Carrier` | `carrier` | `ups`, `usps`, `fedex`, `dhl`, `other` |
+| `OrderEventKind` | `orderEventKind` | `placed`, `paid`, `fulfilled`, `refunded`, `canceled`, `emailSent`, `note` |
+| `PaymentStatus` | `paymentStatus` | `pending`, `paid`, `partiallyRefunded`, `refunded` (computed) |
+| `FulfillmentStatus` | `fulfillmentStatus` | `unfulfilled`, `partial`, `fulfilled` (computed) |
+
+An order is `fulfilled` when at least one unit shipped and every unit of
+every line was shipped or refunded.
+
+## Options
+
+`configure(opts?: StoreOrdersOptions, hooks?: StoreOrdersHooks): void`
+
+| Option | Default | Meaning |
+|---|---|---|
+| `path` | `"/orders"` | Where the app routes the merchant pages. An order is at `${path}/:number`. |
+| `checkoutPath` | `"/checkout"` | The checkout page. A payment returns to `${checkoutPath}/return`. |
+| `accountPath` | `"/account/orders"` | The signed-in customer's orders. One order is at `${accountPath}/:number`. |
+| `confirmationPath` | `"/orders"` | The confirmation page of an order is `${confirmationPath}/:token`. |
+| `cartPath` | `"/cart"` | The link an empty checkout shows. |
+| `shopPath` | `""` | The link "Continue shopping" follows. Empty is `/`. |
+| `appUrl` | `""` | The app's address with no slash at its end. Links in emails and the payment return addresses start with it. |
+| `currency` | `"USD"` | The currency of every order. |
+| `storeName` | `"Store"` | The store's name in emails. |
+| `supportEmail` | `""` | The address a customer writes to. Empty names none. |
+
+When `path` and `confirmationPath` are both `/orders`, route the
+confirmation page at another path, such as `/order/:token`, and set
+`confirmationPath: "/order"`.
+
+## Hooks
+
+Every hook may return a promise. The package waits for each one.
+
+| Hook | Type | Called |
+|---|---|---|
+| `authorize` | `(action: StoreOrdersAction) => boolean \| Promise<boolean>` | First, by every page's `load` and every `@rpc` function. It must return `true` to allow the action. `false`, no return value, any other value and no hook all refuse with `ForbiddenError`. An error the hook throws passes through unchanged. |
+| `currentUserId` | `() => string \| null \| Promise<string \| null>` | For the user of a new order, and for who recorded a shipment, a refund or a cancel. |
+| `currentUserEmail` | `() => string \| null \| Promise<string \| null>` | By the checkout, which places a signed-in shopper's order under this address and shows it read-only. |
+| `cartLines` | `(req: Request) => OrderLineInput[] \| Promise<OrderLineInput[]>` | By the checkout page's `load`. |
+| `cartLinesOfToken` | `(token: string \| null) => OrderLineInput[] \| Promise<OrderLineInput[]>` | By the checkout page's `@rpc` functions, which have no request to read a cookie from. |
+| `cartToken` | `(req: Request) => string \| null \| Promise<string \| null>` | By the checkout page's `load`, for `data.cartToken`. An app with no such hook sets `data.cartToken` after `load` returns. |
+| `startPayment` | `(order: Order, urls: PaymentUrls) => { url: string } \| Promise<{ url: string }>` | By `beginPayment`. It returns the payment page's address, and has the vendor add its id of the payment to `urls.successUrl` as `&reference=`. |
+| `confirmPayment` | `(reference: string, order: Order) => PaidResult \| Promise<PaidResult>` | By `confirmReturn`, with the order the shopper returned for, so the hook can refuse a payment made for another order. |
+| `refundPayment` | `(order: Order, amountCents: number) => RefundResult \| Promise<RefundResult>` | By `refund`, before the refund is written. With no hook the refund is only recorded. |
+| `onPlaced` | `(order: Order, context: { cartToken: string \| null }) => unknown` | Inside `placeOrder`'s transaction. A throw refuses the order and nothing is written. |
+| `onPaid` | `(order: Order) => unknown` | Inside `recordPayment`'s transaction. |
+| `onFulfilled` | `(fulfillment: Fulfillment, order: Order) => unknown` | Inside `fulfill`'s transaction. |
+| `onRefunded` | `(refund: Refund, order: Order) => unknown` | Inside `refund`'s transaction. `refund.restocked` says whether `refund.lines` go back into stock. |
+| `onCanceled` | `(order: Order) => unknown` | Inside `cancelOrder`'s transaction. |
+| `sendEmail` | `(message: OrderEmail) => unknown` | After a payment and after a shipment. `OrderEmail` has `to`, `subject`, `html`, `text`, `kind: "transactional"`, `userId?` and `idempotencyKey`, the fields `send` of `@elements/email` takes. With no hook no email is sent. An email that cannot be sent becomes a note on the order's timeline. |
+
+```ts
+interface PaidResult { paid: boolean; reference: string; vendor: string; amountCents: number; feeCents: number; paidAt: Date }
+interface RefundResult { vendorId: string; amountCents: number; feeRefundedCents: number }
+interface PaymentUrls { successUrl: string; cancelUrl: string }
+```
+
+`successUrl` is `${appUrl}${checkoutPath}/return?order=<token>` and
+`cancelUrl` is `${appUrl}${checkoutPath}?canceled=<token>`.
+
+## Functions
+
+All carry the `@server` build tag and are exported from
+`@elements/store-orders`. None calls `authorize`: the `@rpc` functions of the
+pages do.
+
+| Function | What it does |
+|---|---|
+| `quote(input: QuoteInput): Quote` | Prices lines for a country and region: the shipping rates that apply, the shipping line, each tax line and the total. |
+| `placeOrder(input: PlaceOrderInput): Order` | Writes the order and the `placed` event and calls `onPlaced`, in one transaction. `at` dates a historical order. |
+| `beginPayment(orderId: string): { url: string }` | Calls `startPayment` and returns the payment page's address. |
+| `confirmReturn(token: string, reference: string): Order` | Calls `confirmPayment`, and `recordPayment` when the hook says the payment was made. |
+| `recordPayment(orderId: string, paid: PaidResult, at?: Date, opts?: { notify?: boolean }): Order` | Marks the order paid, adds the event and calls `onPaid` in one transaction, then sends the confirmation email. The same reference a second time changes nothing. An amount that is not the order's total is refused. `notify: false` sends no email. |
+| `cancelOrder(orderId: string, at?: Date): Order` | Cancels an unpaid order and calls `onCanceled`. |
+| `fulfill(orderId: string, input: FulfillInput): Fulfillment` | Records a shipment and calls `onFulfilled`, then sends the shipping email. With no `lines` it ships every unit left. `shippedAt` dates it, and `notify: false` sends no email. |
+| `refund(orderId: string, input: RefundInput): Refund` | Refunds lines or an amount: checks what is left of the payment, calls `refundPayment`, writes the refund and calls `onRefunded`. `at` dates it. |
+| `findOrder(id: string): Order` | The order with an id. |
+| `findOrderByNumber(number: number): Order` | The order with a number. |
+| `findOrderByToken(token: string): Order` | The order with a confirmation token. |
+| `listOrders(filter?: OrderFilter): OrderList` | One page of orders, newest first, as `{ orders, total }`. |
+| `ordersOfUser(userId: string): OrderSummary[]` | Every order of a user, newest first. |
+| `customers(filter?: CustomerFilter): CustomerList` | One row for each email address, as `{ customers, total }`. |
+| `orderFacts(fromDay: string, toDay: string): OrderFact[]` | A plain row for each order placed or paid in the days given. |
+| `lineFacts(fromDay: string, toDay: string): LineFact[]` | A plain row for each line of an order paid in the days given. |
+| `linkOrdersToUser(email: string, userId: string): number` | Gives the guest orders of an email address to a user. |
+| `saveShippingRate(input: ShippingRateInput): ShippingRate` | Adds a shipping rate, or changes the one with the id. |
+| `listShippingRates(): ShippingRate[]` | Every shipping rate. |
+| `removeShippingRate(id: string): void` | Removes a shipping rate. |
+| `saveTaxRate(input: TaxRateInput): TaxRate` | Adds a tax rate, or changes the one with the id or the same country and region. |
+| `listTaxRates(): TaxRate[]` | Every tax rate. |
+| `removeTaxRate(id: string): void` | Removes a tax rate. |
+| `paymentUrls(order: Order): PaymentUrls` | The two addresses `startPayment` is given. |
+| `confirmationEmail(order, options): OrderEmail` | The confirmation email of an order. |
+| `shippingEmail(order, fulfillment, options): OrderEmail` | The shipping email of a shipment. |
+| `customerOrderOf(order: Order): CustomerOrder` | The fields of an order its customer sees. |
+| `refundAmountOf(order: Order, lines: LineQuantity[]): number` | The amounts of the lines plus their tax. |
+
+An order's tax is the rate of its country plus the rate of its region, each
+as its own tax line. A rate is charged on the lines and, when
+`appliesToShipping` is set, on shipping. Each tax line is rounded once for the
+order.
+
+## Actions
+
+| `StoreOrdersAction` | Guards |
+|---|---|
+| `Shop` | The `checkout`, `checkout-return` and `confirmation` pages, `checkoutQuote`, `checkoutPlace`. A signed-out shopper checks out when the app's hook returns `true` for it. |
+| `ReadOwn` | The `account-orders` and `account-order` pages. |
+| `Read` | The `orders`, `order` and `customers` pages, `searchOrders`, `searchCustomers`. |
+| `Fulfill` | `fulfillOrder`, and the Fulfill button of the `order` page. |
+| `Refund` | `refundOrder`, and the Refund button of the `order` page. |
+| `ManageSettings` | The `shipping-rates` and `tax-rates` pages, `updateShippingRate`, `deleteShippingRate`, `updateTaxRate`, `deleteTaxRate`. |
+
+## Pages
+
+Each page is a folder under `src/pages`. `load(req, res)` is imported from
+`@elements/store-orders/pages/<folder>` and the template from
+`@elements/store-orders/pages/<folder>/template`. The template takes one
+attribute, `data`.
+
+| Folder | Tag | Data type | Route | `load` reads | Menu label, icon |
+|---|---|---|---|---|---|
+| `orders` | `<Orders>` | `OrdersData` | `/orders` | query `q`, `payment`, `fulfillment`, `from`, `to`, `page` | Orders, `inbox` |
+| `order` | `<Order>` | `OrderData` | `/orders/:number` | `params.number` | |
+| `customers` | `<Customers>` | `CustomersData` | `/orders/customers` | query `q`, `page` | Customers, `user` |
+| `shipping-rates` | `<ShippingRates>` | `ShippingRatesData` | `/settings/shipping` | | Shipping, `globe` |
+| `tax-rates` | `<TaxRates>` | `TaxRatesData` | `/settings/taxes` | | Taxes, `hash` |
+| `checkout` | `<Checkout>` | `CheckoutData` | `/checkout` | query `canceled`, the `cartLines`, `cartToken`, `currentUserId` and `currentUserEmail` hooks | |
+| `checkout-return` | `<CheckoutReturn>` | `CheckoutReturnData` | `/checkout/return` | query `order` and `reference` (or `session_id`, `payment_intent`, `payment`, `ref`, `id`) | |
+| `confirmation` | `<Confirmation>` | `ConfirmationData` | `/order/:token` | `params.token` | |
+| `account-orders` | `<AccountOrders>` | `AccountOrdersData` | `/account/orders` | the `currentUserId` hook | Orders, `list` |
+| `account-order` | `<AccountOrder>` | `AccountOrderData` | `/account/orders/:number` | `params.number`, the `currentUserId` hook | |
+
+Route `/orders/customers` before `/orders/:number`. Each icon is a name
+`<Icon>` of `@elements/ui` has.
+
+`checkout-return` redirects to the confirmation page after it records the
+payment. `account-order` answers not found for an order of another user.
+The customer pages receive a `CustomerOrder`, which has no payment vendor id,
+no processing fee and no timeline.
+
+```ts app/pages/orders/index.ts
+import { Request, Response } from "@elements/app";
+import load from "@elements/store-orders/pages/orders";
+import html from "./template";
+
+export default function route(req: Request, res: Response) {
+  return new html({
+    data: load(req, res),
+  });
+}
+```
+
+```ehtml app/pages/orders/template.ehtml
+import type { OrdersData } from "@elements/store-orders/pages/orders";
+import { Orders } from "@elements/store-orders/pages/orders/template";
+import { SiteLayout } from "#app/shared/templates/site-layout";
+
+<html lang="en" (data: OrdersData)>
+  <head>
+    <title>{data.title}</title>
+  </head>
+  <body>
+    <SiteLayout>
+      <Orders {data} />
+    </SiteLayout>
+  </body>
+</html>
+```
+
+## Templates
+
+| Import | Tag | Attributes |
+|---|---|---|
+| `@elements/store-orders/templates/order-status` | `<PaymentBadge>` | `status: PaymentStatus`, `canceled?: boolean` |
+| `@elements/store-orders/templates/order-status` | `<FulfillmentBadge>` | `status: FulfillmentStatus` |
+| `@elements/store-orders/templates/order-totals` | `<OrderTotals>` | `subtotalCents`, `shippingCents`, `shippingName`, `taxLines`, `totalCents`, `currency`, `refundedCents?` |
+| `@elements/store-orders/templates/order-receipt` | `<OrderReceipt>` | `order: CustomerOrder` |
