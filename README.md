@@ -119,7 +119,26 @@ for the merchant is `${path}/:number` and its confirmation page is
 
 ## Hooks
 
-Every hook may return a promise. The package waits for each one.
+Every hook may return a promise, and the package waits for each one. Each
+hook is called by one function of `src/configure.ts` with an async twin, such
+as `authorize` and `authorizeAsync`, or `reportPaid` and `reportPaidAsync`.
+The first carries the `@redirect` build tag that names the second, so the
+build awaits every call up to the route, and the package's code is written
+without `await`. Each `on` hook is called inside the transaction of the
+function that reports it, so a throw from the hook undoes the package's
+write too.
+
+`authorize` must return `true` to allow an action:
+
+```ts setup/packages.ts
+authorize: (action) => {
+  if (action === StoreOrdersAction.Shop) {
+    return true;
+  }
+
+  return hasRole("staff");
+},
+```
 
 | Hook | Type | Called |
 |---|---|---|

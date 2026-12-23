@@ -156,25 +156,15 @@ export function storeOrdersOptions(): Required<StoreOrdersOptions> {
   return options;
 }
 
-/** @server */
-export function storeOrdersHooks(): StoreOrdersHooks {
-  return hooks;
+/* What a function says when it is called and not the async one its
+   `@redirect` build tag names. The build sends every call to the async one. */
+function redirected(name: string): Error {
+  return new Error(`@elements/store-orders: ${name}() is called through ${name}Async().`);
 }
 
-/**
- * Returns the value of a hook that may be async. A hook the app passes can
- * query the database, and the build then makes it async. The build awaits
- * this call, so the functions that call hooks are written like the rest of
- * the package, without `await`.
- *
- * @redirect to=settleAsync
- */
-export function settle<T>(value: T | Promise<T>): T {
-  return value as T;
-}
-
-export async function settleAsync<T>(value: T | Promise<T>): Promise<T> {
-  return await value;
+/* What a function says when the app passed no hook it cannot work without. */
+function missing(name: string): Error {
+  return new Error(`@elements/store-orders: pass a ${name} function to storeOrders.configure().`);
 }
 
 /**
@@ -186,15 +176,21 @@ export async function settleAsync<T>(value: T | Promise<T>): Promise<T> {
  * in, passes through unchanged.
  *
  * @server
+ * @redirect to=authorizeAsync
  */
 export function authorize(action: StoreOrdersAction): void {
+  throw redirected("authorize");
+}
+
+/** @server */
+export async function authorizeAsync(action: StoreOrdersAction): Promise<void> {
   if (!hooks.authorize) {
     throw new ForbiddenError(
       "@elements/store-orders: pass an authorize function to storeOrders.configure() to allow access.",
     );
   }
 
-  const answer: unknown = settle(hooks.authorize(action));
+  const answer: unknown = await hooks.authorize(action);
 
   if (answer !== true) {
     throw new ForbiddenError();
@@ -223,20 +219,254 @@ export function allows(action: StoreOrdersAction): boolean {
  * when there is no hook or nobody is signed in.
  *
  * @server
+ * @redirect to=currentUserIdAsync
  */
 export function currentUserId(): string | null {
-  if (!hooks.currentUserId) {
-    return null;
-  }
-
-  return settle(hooks.currentUserId());
+  throw redirected("currentUserId");
 }
 
 /** @server */
+export async function currentUserIdAsync(): Promise<string | null> {
+  return hooks.currentUserId ? await hooks.currentUserId() : null;
+}
+
+/**
+ * The email address of the signed-in user from the app's `currentUserEmail`
+ * hook, or null when there is no hook or nobody is signed in.
+ *
+ * @server
+ * @redirect to=currentUserEmailAsync
+ */
 export function currentUserEmail(): string | null {
-  if (!hooks.currentUserEmail) {
-    return null;
+  throw redirected("currentUserEmail");
+}
+
+/** @server */
+export async function currentUserEmailAsync(): Promise<string | null> {
+  return hooks.currentUserEmail ? await hooks.currentUserEmail() : null;
+}
+
+/**
+ * The lines of the shopper's cart from the app's `cartLines` hook, read
+ * from the request of the checkout page. No lines when there is no hook.
+ *
+ * @server
+ * @redirect to=readCartLinesAsync
+ */
+export function readCartLines(req: Request): OrderLineInput[] {
+  throw redirected("readCartLines");
+}
+
+/** @server */
+export async function readCartLinesAsync(req: Request): Promise<OrderLineInput[]> {
+  return hooks.cartLines ? await hooks.cartLines(req) : [];
+}
+
+/**
+ * The token of the shopper's cart from the app's `cartToken` hook, or null
+ * when there is no hook or no cart.
+ *
+ * @server
+ * @redirect to=readCartTokenAsync
+ */
+export function readCartToken(req: Request): string | null {
+  throw redirected("readCartToken");
+}
+
+/** @server */
+export async function readCartTokenAsync(req: Request): Promise<string | null> {
+  return hooks.cartToken ? await hooks.cartToken(req) : null;
+}
+
+/**
+ * The lines of the cart with a token, from the app's `cartLinesOfToken`
+ * hook. Throws when the app passed none, because a checkout cannot price or
+ * place a cart it cannot read.
+ *
+ * @server
+ * @redirect to=readCartLinesOfTokenAsync
+ */
+export function readCartLinesOfToken(token: string | null): OrderLineInput[] {
+  throw redirected("readCartLinesOfToken");
+}
+
+/** @server */
+export async function readCartLinesOfTokenAsync(token: string | null): Promise<OrderLineInput[]> {
+  if (!hooks.cartLinesOfToken) {
+    throw missing("cartLinesOfToken");
   }
 
-  return settle(hooks.currentUserEmail());
+  return await hooks.cartLinesOfToken(token);
+}
+
+/**
+ * Starts the payment of an order through the app's `startPayment` hook and
+ * returns the address to send the shopper to. Throws when the app passed
+ * none.
+ *
+ * @server
+ * @redirect to=startPaymentAsync
+ */
+export function startPayment(order: Order, urls: PaymentUrls): { url: string } {
+  throw redirected("startPayment");
+}
+
+/** @server */
+export async function startPaymentAsync(order: Order, urls: PaymentUrls): Promise<{ url: string }> {
+  if (!hooks.startPayment) {
+    throw missing("startPayment");
+  }
+
+  return await hooks.startPayment(order, urls);
+}
+
+/**
+ * Asks the app's `confirmPayment` hook whether the payment with a reference
+ * was made for the order. Throws when the app passed none.
+ *
+ * @server
+ * @redirect to=confirmPaymentAsync
+ */
+export function confirmPayment(reference: string, order: Order): PaidResult {
+  throw redirected("confirmPayment");
+}
+
+/** @server */
+export async function confirmPaymentAsync(reference: string, order: Order): Promise<PaidResult> {
+  if (!hooks.confirmPayment) {
+    throw missing("confirmPayment");
+  }
+
+  return await hooks.confirmPayment(reference, order);
+}
+
+/**
+ * Refunds an amount of an order's payment through the app's `refundPayment`
+ * hook. Null when the app passed none: the refund is then only recorded.
+ *
+ * @server
+ * @redirect to=refundPaymentAsync
+ */
+export function refundPayment(order: Order, amountCents: number): RefundResult | null {
+  throw redirected("refundPayment");
+}
+
+/** @server */
+export async function refundPaymentAsync(
+  order: Order,
+  amountCents: number,
+): Promise<RefundResult | null> {
+  return hooks.refundPayment ? await hooks.refundPayment(order, amountCents) : null;
+}
+
+/**
+ * Calls the app's `onPlaced` hook, when one was passed. placeOrder calls it
+ * inside its transaction, so a throw from the hook refuses the order.
+ *
+ * @server
+ * @redirect to=reportPlacedAsync
+ */
+export function reportPlaced(order: Order, context: PlacedContext): void {
+  throw redirected("reportPlaced");
+}
+
+/** @server */
+export async function reportPlacedAsync(order: Order, context: PlacedContext): Promise<void> {
+  if (hooks.onPlaced) {
+    await hooks.onPlaced(order, context);
+  }
+}
+
+/**
+ * Calls the app's `onPaid` hook, when one was passed, inside the
+ * transaction that records the payment.
+ *
+ * @server
+ * @redirect to=reportPaidAsync
+ */
+export function reportPaid(order: Order): void {
+  throw redirected("reportPaid");
+}
+
+/** @server */
+export async function reportPaidAsync(order: Order): Promise<void> {
+  if (hooks.onPaid) {
+    await hooks.onPaid(order);
+  }
+}
+
+/**
+ * Calls the app's `onFulfilled` hook, when one was passed, inside the
+ * transaction that records the shipment.
+ *
+ * @server
+ * @redirect to=reportFulfilledAsync
+ */
+export function reportFulfilled(fulfillment: Fulfillment, order: Order): void {
+  throw redirected("reportFulfilled");
+}
+
+/** @server */
+export async function reportFulfilledAsync(fulfillment: Fulfillment, order: Order): Promise<void> {
+  if (hooks.onFulfilled) {
+    await hooks.onFulfilled(fulfillment, order);
+  }
+}
+
+/**
+ * Calls the app's `onRefunded` hook, when one was passed, inside the
+ * transaction that records the refund.
+ *
+ * @server
+ * @redirect to=reportRefundedAsync
+ */
+export function reportRefunded(refund: Refund, order: Order): void {
+  throw redirected("reportRefunded");
+}
+
+/** @server */
+export async function reportRefundedAsync(refund: Refund, order: Order): Promise<void> {
+  if (hooks.onRefunded) {
+    await hooks.onRefunded(refund, order);
+  }
+}
+
+/**
+ * Calls the app's `onCanceled` hook, when one was passed, inside the
+ * transaction that cancels the order.
+ *
+ * @server
+ * @redirect to=reportCanceledAsync
+ */
+export function reportCanceled(order: Order): void {
+  throw redirected("reportCanceled");
+}
+
+/** @server */
+export async function reportCanceledAsync(order: Order): Promise<void> {
+  if (hooks.onCanceled) {
+    await hooks.onCanceled(order);
+  }
+}
+
+/**
+ * Gives an email to the app's `sendEmail` hook and waits for it. Returns
+ * false when the app passed none, so nothing was sent.
+ *
+ * @server
+ * @redirect to=sendEmailAsync
+ */
+export function sendEmail(message: OrderEmail): boolean {
+  throw redirected("sendEmail");
+}
+
+/** @server */
+export async function sendEmailAsync(message: OrderEmail): Promise<boolean> {
+  if (!hooks.sendEmail) {
+    return false;
+  }
+
+  await hooks.sendEmail(message);
+
+  return true;
 }

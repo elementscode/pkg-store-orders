@@ -1,5 +1,17 @@
 import { ValidationError, db, sql } from "@elements/app";
-import { currentUserId, settle, storeOrdersHooks, storeOrdersOptions } from "./configure";
+import {
+  confirmPayment,
+  currentUserId,
+  refundPayment,
+  reportCanceled,
+  reportFulfilled,
+  reportPaid,
+  reportPlaced,
+  reportRefunded,
+  sendEmail,
+  startPayment,
+  storeOrdersOptions,
+} from "./configure";
 import { confirmationEmail, shippingEmail } from "./emails";
 import {
   Address,
@@ -253,11 +265,8 @@ export function placeOrder(input: PlaceOrderInput): Order {
     addEvent(orderId, OrderEventKind.Placed, input.at ?? new Date(), input.userId, null);
 
     const order = findOrder(orderId);
-    const hooks = storeOrdersHooks();
 
-    if (hooks.onPlaced) {
-      settle(hooks.onPlaced(order, { cartToken: input.cartToken ?? null }));
-    }
+    reportPlaced(order, { cartToken: input.cartToken ?? null });
 
     return order;
   });
@@ -291,15 +300,10 @@ function lockOrder(orderId: string): LockedOrder {
    An email that cannot be sent must not undo a payment or a shipment that
    happened, so its error becomes a note on the order. */
 function sendOrderEmail(order: Order, message: OrderEmail, what: string, at: Date): void {
-  const hooks = storeOrdersHooks();
-
-  if (!hooks.sendEmail) {
-    return;
-  }
-
   try {
-    settle(hooks.sendEmail(message));
-    addEvent(order.id, OrderEventKind.EmailSent, at, null, `${what} sent to ${order.email}`);
+    if (sendEmail(message)) {
+      addEvent(order.id, OrderEventKind.EmailSent, at, null, `${what} sent to ${order.email}`);
+    }
   } catch (error) {
     const reason = (error as Error).message;
 
@@ -368,11 +372,8 @@ export function recordPayment(
     addEvent(orderId, OrderEventKind.Paid, paidAt, null, `${paid.vendor} ${paid.reference}`);
 
     const order = findOrder(orderId);
-    const hooks = storeOrdersHooks();
 
-    if (hooks.onPaid) {
-      settle(hooks.onPaid(order));
-    }
+    reportPaid(order);
 
     return { order, recorded: true };
   });
@@ -405,7 +406,6 @@ export function paymentUrls(order: Order): PaymentUrls {
  */
 export function beginPayment(orderId: string): { url: string } {
   const order = findOrder(orderId);
-  const hooks = storeOrdersHooks();
 
   if (order.paidAt) {
     throw new ValidationError(`Order #${order.number} is already paid.`);
@@ -415,11 +415,7 @@ export function beginPayment(orderId: string): { url: string } {
     throw new ValidationError(`Order #${order.number} was canceled.`);
   }
 
-  if (!hooks.startPayment) {
-    throw new Error("@elements/store-orders: pass a startPayment function to storeOrders.configure().");
-  }
-
-  return settle(hooks.startPayment(order, paymentUrls(order)));
+  return startPayment(order, paymentUrls(order));
 }
 
 /**
@@ -433,17 +429,12 @@ export function beginPayment(orderId: string): { url: string } {
  */
 export function confirmReturn(token: string, reference: string): Order {
   const order = findOrderByToken(token);
-  const hooks = storeOrdersHooks();
 
   if (order.paidAt || reference === "") {
     return order;
   }
 
-  if (!hooks.confirmPayment) {
-    throw new Error("@elements/store-orders: pass a confirmPayment function to storeOrders.configure().");
-  }
-
-  const paid = settle(hooks.confirmPayment(reference, order));
+  const paid = confirmPayment(reference, order);
 
   if (!paid.paid) {
     return order;
@@ -483,11 +474,8 @@ export function cancelOrder(orderId: string, at?: Date): Order {
     addEvent(orderId, OrderEventKind.Canceled, canceledAt, currentUserId(), null);
 
     const order = findOrder(orderId);
-    const hooks = storeOrdersHooks();
 
-    if (hooks.onCanceled) {
-      settle(hooks.onCanceled(order));
-    }
+    reportCanceled(order);
 
     return order;
   });
@@ -590,11 +578,8 @@ export function fulfill(orderId: string, input: FulfillInput): Fulfillment {
 
     const after = findOrder(orderId);
     const fulfillment = after.fulfillments.find((each) => each.id === created.id) as Fulfillment;
-    const hooks = storeOrdersHooks();
 
-    if (hooks.onFulfilled) {
-      settle(hooks.onFulfilled(fulfillment, after));
-    }
+    reportFulfilled(fulfillment, after);
 
     return { order: after, fulfillment };
   });
@@ -719,13 +704,7 @@ export function refund(orderId: string, input: RefundInput): Refund {
       throw new ValidationError(`A refund is more than 0 and at most ${left}, what is left of the payment.`);
     }
 
-    const hooks = storeOrdersHooks();
-    let result: RefundResult | null = null;
-
-    if (hooks.refundPayment) {
-      result = settle(hooks.refundPayment(order, amountCents));
-    }
-
+    const result = refundPayment(order, amountCents);
     const refundId = insertRefund(order, amountCents, input, result);
 
     insertRefundLines(refundId, lines);
@@ -738,9 +717,7 @@ export function refund(orderId: string, input: RefundInput): Refund {
     const after = findOrder(orderId);
     const refunded = after.refunds.find((each) => each.id === refundId) as Refund;
 
-    if (hooks.onRefunded) {
-      settle(hooks.onRefunded(refunded, after));
-    }
+    reportRefunded(refunded, after);
 
     return refunded;
   });

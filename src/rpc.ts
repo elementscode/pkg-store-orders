@@ -3,8 +3,7 @@ import {
   authorize,
   currentUserEmail,
   currentUserId,
-  settle,
-  storeOrdersHooks,
+  readCartLinesOfToken,
 } from "./configure";
 import {
   Address,
@@ -116,17 +115,6 @@ export interface CheckoutForm {
   shippingRateId: string;
 }
 
-/* The lines of the cart with a token, from the app's cartLinesOfToken hook. */
-function cartLinesOf(cartToken: string | null): OrderLineInput[] {
-  const hooks = storeOrdersHooks();
-
-  if (!hooks.cartLinesOfToken) {
-    throw new Error("@elements/store-orders: pass a cartLinesOfToken function to storeOrders.configure().");
-  }
-
-  return settle(hooks.cartLinesOfToken(cartToken));
-}
-
 /**
  * Prices the shopper's cart for an address: the shipping rates that ship
  * there, the shipping line, the tax lines and the total. The checkout page
@@ -142,7 +130,7 @@ export function checkoutQuote(
 ): CheckoutSummary {
   authorize(StoreOrdersAction.Shop);
 
-  const lines = cartLinesOf(cartToken);
+  const lines = readCartLinesOfToken(cartToken);
 
   return { lines, quote: quote({ lines, country, region, shippingRateId }) };
 }
@@ -189,7 +177,7 @@ function stockMessage(error: unknown, lines: OrderLineInput[]): string | null {
 export function checkoutPlace(cartToken: string | null, form: CheckoutForm): { url: string } {
   authorize(StoreOrdersAction.Shop);
 
-  const lines = cartLinesOf(cartToken);
+  const lines = readCartLinesOfToken(cartToken);
   const userId = currentUserId();
   const accountEmail = userId === null ? null : currentUserEmail();
   let order: Order;

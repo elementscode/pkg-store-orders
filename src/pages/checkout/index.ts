@@ -3,8 +3,8 @@ import {
   authorize,
   currentUserEmail,
   currentUserId,
-  settle,
-  storeOrdersHooks,
+  readCartLines,
+  readCartToken,
   storeOrdersOptions,
 } from "../../configure";
 import {
@@ -130,10 +130,9 @@ export default function load(req: Request, res: Response): CheckoutData {
   authorize(StoreOrdersAction.Shop);
 
   const options = storeOrdersOptions();
-  const hooks = storeOrdersHooks();
   const notice = cancelAbandoned(req.query.canceled);
-  const lines = hooks.cartLines ? settle(hooks.cartLines(req)) : [];
-  const cartToken = hooks.cartToken ? settle(hooks.cartToken(req)) : null;
+  const lines = readCartLines(req);
+  const cartToken = readCartToken(req);
   const userId = currentUserId();
   const accountEmail = userId === null ? null : currentUserEmail();
   const address = lastAddress(userId);
