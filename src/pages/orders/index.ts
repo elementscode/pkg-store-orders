@@ -1,0 +1,91 @@
+import { Request, Response } from "@elements/app";
+import { authorize, storeOrdersOptions } from "../../configure";
+import { FulfillmentStatus, OrderList, PaymentStatus, StoreOrdersAction } from "../../models";
+import { isFulfillmentStatus, isPaymentStatus, listOrders } from "../../orders";
+
+/** How many orders one page of the list shows. */
+export const ORDERS_PAGE_SIZE = 50;
+
+/** The filters of the orders page. An empty string is no filter. */
+export interface OrdersFilter {
+  query: string;
+  payment: string;
+  fulfillment: string;
+  fromDay: string;
+  toDay: string;
+}
+
+/** What the orders page shows. path is where the app routes the merchant pages. */
+export interface OrdersData {
+  title: string;
+  path: string;
+  filter: OrdersFilter;
+  page: number;
+  pageSize: number;
+  list: OrderList;
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function day(value: unknown): string {
+  const given = text(value);
+
+  return /^\d{4}-\d{2}-\d{2}$/.test(given) ? given : "";
+}
+
+/** The payment status a filter names, or none. */
+export function paymentOf(value: string): PaymentStatus | undefined {
+  return isPaymentStatus(value) ? value : undefined;
+}
+
+/** The fulfillment status a filter names, or none. */
+export function fulfillmentOf(value: string): FulfillmentStatus | undefined {
+  return isFulfillmentStatus(value) ? value : undefined;
+}
+
+/**
+ * Loads the orders page: one page of orders, newest first. It reads the
+ * query string: q (an order number, an email or a name), payment and
+ * fulfillment (a status), from and to (days, "2026-12-01") and page. It has
+ * a route's signature, so it can call redirect() or set a status, cookie or
+ * header.
+ *
+ * @server
+ */
+export default function load(req: Request, res: Response): OrdersData {
+  authorize(StoreOrdersAction.Read);
+
+  const payment = text(req.query.payment);
+  const fulfillment = text(req.query.fulfillment);
+
+  const filter: OrdersFilter = {
+    query: text(req.query.q),
+    payment: isPaymentStatus(payment) ? payment : "",
+    fulfillment: isFulfillmentStatus(fulfillment) ? fulfillment : "",
+    fromDay: day(req.query.from),
+    toDay: day(req.query.to),
+  };
+
+  const page = Math.max(Math.trunc(Number(text(req.query.page)) || 1), 1);
+
+  const list = listOrders({
+    query: filter.query,
+    payment: paymentOf(filter.payment),
+    fulfillment: fulfillmentOf(filter.fulfillment),
+    fromDay: filter.fromDay || undefined,
+    toDay: filter.toDay || undefined,
+    limit: ORDERS_PAGE_SIZE,
+    offset: (page - 1) * ORDERS_PAGE_SIZE,
+  });
+
+  return {
+    title: "Orders",
+    path: storeOrdersOptions().path,
+    filter,
+    page,
+    pageSize: ORDERS_PAGE_SIZE,
+    list,
+  };
+}

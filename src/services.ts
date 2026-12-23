@@ -22,7 +22,7 @@ import {
   RefundResult,
   carrierName,
   formatMoney,
-  taxOf,
+  refundAmountOf,
 } from "./models";
 import { findOrder, findOrderByToken } from "./orders";
 import { countryCode, quote, regionCode } from "./rates";
@@ -628,29 +628,6 @@ function linesToRefund(order: Order, asked: LineQuantity[] | undefined): LineQua
   }
 
   return kept;
-}
-
-/**
- * What refunding units of an order's lines comes to: their amounts plus
- * the tax that was charged on them.
- */
-export function refundAmountOf(order: Order, lines: LineQuantity[]): number {
-  let amountCents = 0;
-
-  for (const each of lines) {
-    const line = order.lines.find((candidate) => candidate.id === each.lineId);
-
-    if (line) {
-      amountCents += line.unitPriceCents * each.quantity;
-    }
-  }
-
-  const taxCents = order.taxLines.reduce(
-    (sum, tax) => sum + taxOf(amountCents, tax.rateBasisPoints),
-    0,
-  );
-
-  return amountCents + taxCents;
 }
 
 function insertRefund(

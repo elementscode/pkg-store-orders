@@ -1,0 +1,51 @@
+import { Badge } from "@elements/ui/badge";
+import {
+  FulfillmentStatus,
+  PaymentStatus,
+  fulfillmentName,
+  paymentName,
+} from "../../models";
+
+type Variant = "neutral" | "success" | "warning" | "info" | "danger";
+
+const PAYMENT_VARIANTS: Record<PaymentStatus, Variant> = {
+  [PaymentStatus.Pending]: "warning",
+  [PaymentStatus.Paid]: "success",
+  [PaymentStatus.PartiallyRefunded]: "info",
+  [PaymentStatus.Refunded]: "neutral",
+};
+
+const FULFILLMENT_VARIANTS: Record<FulfillmentStatus, Variant> = {
+  [FulfillmentStatus.Unfulfilled]: "warning",
+  [FulfillmentStatus.Partial]: "info",
+  [FulfillmentStatus.Fulfilled]: "success",
+};
+
+function paymentVariant(status: PaymentStatus, canceled: boolean): Variant {
+  if (canceled) {
+    return "danger";
+  }
+
+  return PAYMENT_VARIANTS[status];
+}
+
+function paymentLabel(status: PaymentStatus, canceled: boolean): string {
+  if (canceled) {
+    return "Canceled";
+  }
+
+  return paymentName(status);
+}
+
+/**
+ * Where the money of an order stands, as a badge. A canceled order reads
+ * Canceled.
+ */
+<PaymentBadge (status: PaymentStatus, canceled: boolean = false)>
+  <Badge variant={paymentVariant(status, canceled)} dot>{paymentLabel(status, canceled)}</Badge>
+</PaymentBadge>
+
+/** How much of an order has shipped, as a badge. */
+<FulfillmentBadge (status: FulfillmentStatus)>
+  <Badge variant={FULFILLMENT_VARIANTS[status]} dot>{fulfillmentName(status)}</Badge>
+</FulfillmentBadge>

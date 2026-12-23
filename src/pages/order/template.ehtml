@@ -1,0 +1,608 @@
+import "./style.css";
+import type { OrderData } from "./index";
+import { Button } from "@elements/ui/button";
+import { Card, CardContent } from "@elements/ui/card";
+import { Checkbox } from "@elements/ui/checkbox";
+import { Dialog, DialogClose, DialogFooter } from "@elements/ui/dialog";
+import { Field } from "@elements/ui/field";
+import { Input } from "@elements/ui/input";
+import { Label } from "@elements/ui/label";
+import { NativeSelect } from "@elements/ui/native-select";
+import { NumberInput } from "@elements/ui/number-input";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import {
+  CARRIERS,
+  Carrier,
+  Fulfillment,
+  LineQuantity,
+  Order,
+  OrderEvent,
+  OrderEventKind,
+  OrderLine,
+  Refund,
+  addressLines,
+  carrierName,
+  formatDay,
+  formatInstant,
+  formatMoney,
+  refundAmountOf,
+} from "../../models";
+import { fulfillOrder, refundOrder } from "../../rpc";
+import { FulfillmentBadge, PaymentBadge } from "../../templates/order-status";
+import { OrderTotals } from "../../templates/order-totals";
+
+const CARRIER_OPTIONS = CARRIERS.map((carrier) => {
+  return { value: carrier as string, label: carrierName(carrier) };
+});
+
+const EVENT_NAMES: Record<OrderEventKind, string> = {
+  [OrderEventKind.Placed]: "Order placed",
+  [OrderEventKind.Paid]: "Payment received",
+  [OrderEventKind.Fulfilled]: "Items shipped",
+  [OrderEventKind.Refunded]: "Refunded",
+  [OrderEventKind.Canceled]: "Order canceled",
+  [OrderEventKind.EmailSent]: "Email",
+  [OrderEventKind.Note]: "Note",
+};
+
+/* One line in a dialog: how many units the person entered, and the most allowed. */
+interface DialogLine {
+  id: string;
+  name: string;
+  max: number;
+  quantity: number | null;
+}
+
+/* What the page keeps while it is open: the two dialogs and their fields. */
+interface OrderState {
+  fulfillOpen: boolean;
+  fulfillLines: DialogLine[];
+  carrier: string;
+  trackingNumber: string;
+  refundOpen: boolean;
+  refundLines: DialogLine[];
+  refundAmount: number | null;
+  reason: string;
+  restock: boolean;
+  saving: boolean;
+  error: string;
+}
+
+function blankState(): OrderState {
+  return {
+    fulfillOpen: false,
+    fulfillLines: [],
+    carrier: Carrier.Ups,
+    trackingNumber: "",
+    refundOpen: false,
+    refundLines: [],
+    refundAmount: null,
+    reason: "",
+    restock: true,
+    saving: false,
+    error: "",
+  };
+}
+
+function lineName(line: OrderLine): string {
+  if (line.variantTitle === "") {
+    return line.title;
+  }
+
+  return `${line.title}, ${line.variantTitle}`;
+}
+
+function openUnits(order: Order): number {
+  return order.lines.reduce((sum, line) => sum + line.openQuantity, 0);
+}
+
+function leftCents(order: Order): number {
+  return (order.paidCents ?? 0) - order.refundedCents;
+}
+
+function netCents(order: Order): number {
+  return leftCents(order) - (order.processorFeeCents ?? 0);
+}
+
+/* What happened to the units of a line, under its name. */
+function lineNote(line: OrderLine): string {
+  const parts: string[] = [];
+
+  if (line.fulfilledQuantity > 0) {
+    parts.push(`${line.fulfilledQuantity} shipped`);
+  }
+
+  if (line.refundedQuantity > 0) {
+    parts.push(`${line.refundedQuantity} refunded`);
+  }
+
+  if (line.openQuantity > 0 && parts.length > 0) {
+    parts.push(`${line.openQuantity} to ship`);
+  }
+
+  return parts.join(", ");
+}
+
+/* Opens the Fulfill dialog with every unit that is left to ship. */
+function startFulfill(state: OrderState, order: Order): void {
+  state.fulfillLines = order.lines
+    .filter((line) => line.openQuantity > 0)
+    .map((line) => {
+      return {
+        id: line.id,
+        name: lineName(line),
+        max: line.openQuantity,
+        quantity: line.openQuantity,
+      };
+    });
+
+  state.carrier = Carrier.Ups;
+  state.trackingNumber = "";
+  state.error = "";
+  state.fulfillOpen = true;
+}
+
+/* Opens the Refund dialog with no units chosen and no amount. */
+function startRefund(state: OrderState, order: Order): void {
+  state.refundLines = order.lines
+    .filter((line) => line.quantity > line.refundedQuantity)
+    .map((line) => {
+      return {
+        id: line.id,
+        name: lineName(line),
+        max: line.quantity - line.refundedQuantity,
+        quantity: 0,
+      };
+    });
+
+  state.refundAmount = null;
+  state.reason = "";
+  state.restock = true;
+  state.error = "";
+  state.refundOpen = true;
+}
+
+function quantitiesOf(lines: DialogLine[]): LineQuantity[] {
+  return lines
+    .filter((line) => (line.quantity ?? 0) > 0)
+    .map((line) => ({ lineId: line.id, quantity: line.quantity ?? 0 }));
+}
+
+/* Sets one line's units, then the amount to what those units come to with
+   their tax, and never more than is left of the payment. */
+function setRefundQuantity(
+  state: OrderState,
+  order: Order,
+  line: DialogLine,
+  quantity: number | null,
+): void {
+  line.quantity = quantity;
+
+  const cents = Math.min(refundAmountOf(order, quantitiesOf(state.refundLines)), leftCents(order));
+
+  state.refundAmount = cents > 0 ? cents / 100 : null;
+}
+
+function refundLabel(state: OrderState, order: Order): string {
+  if (state.refundAmount === null || state.refundAmount <= 0) {
+    return "Refund";
+  }
+
+  return `Refund ${formatMoney(Math.round(state.refundAmount * 100), order.currency)}`;
+}
+
+function fulfillNow(data: OrderData, state: OrderState): void {
+  state.saving = true;
+  state.error = "";
+
+  try {
+    data.order = fulfillOrder(data.order.id, {
+      lines: quantitiesOf(state.fulfillLines),
+      carrier: state.carrier as Carrier,
+      trackingNumber: state.trackingNumber,
+    });
+
+    state.fulfillOpen = false;
+  } catch (e) {
+    state.error = (e as Error).message;
+  }
+
+  state.saving = false;
+}
+
+function refundNow(data: OrderData, state: OrderState): void {
+  if (state.refundAmount === null || state.refundAmount <= 0) {
+    state.error = "Enter the amount to refund.";
+
+    return;
+  }
+
+  state.saving = true;
+  state.error = "";
+
+  try {
+    data.order = refundOrder(data.order.id, {
+      lines: quantitiesOf(state.refundLines),
+      amountCents: Math.round(state.refundAmount * 100),
+      reason: state.reason,
+      restock: state.restock,
+    });
+
+    state.refundOpen = false;
+  } catch (e) {
+    state.error = (e as Error).message;
+  }
+
+  state.saving = false;
+}
+
+function shippedLines(order: Order, fulfillment: Fulfillment): string {
+  return unitsOf(order, fulfillment.lines);
+}
+
+/* The lines a shipment or a refund names, "Stoneware Mug, Moss x 2". */
+function unitsOf(order: Order, lines: LineQuantity[]): string {
+  const named: string[] = [];
+
+  for (const each of lines) {
+    const line = order.lines.find((candidate) => candidate.id === each.lineId);
+
+    if (line) {
+      named.push(`${lineName(line)} x ${each.quantity}`);
+    }
+  }
+
+  return named.join(", ");
+}
+
+function refundNote(order: Order, refund: Refund): string {
+  const parts = [unitsOf(order, refund.lines), refund.reason ?? ""];
+
+  if (refund.lines.length > 0) {
+    parts.push(refund.restocked ? "Restocked" : "Not restocked");
+  }
+
+  return parts.filter((part) => part !== "").join(". ");
+}
+
+function customerUrl(data: OrderData): string {
+  return `${data.path}?q=${encodeURIComponent(data.order.email)}`;
+}
+
+function eventNote(event: OrderEvent): string {
+  return event.note ?? "";
+}
+
+/* The newest step first, as a person reads a history. */
+function timeline(order: Order): OrderEvent[] {
+  return [...order.events].reverse();
+}
+
+/**
+ * One order for the merchant: its lines and totals, the customer and the
+ * addresses, the payment, each shipment and refund, and the timeline. The
+ * Fulfill dialog records a shipment with a carrier and a tracking number.
+ * The Refund dialog refunds units of lines or an amount, with a reason and
+ * whether the units go back into stock. data is what load() returns.
+ */
+<Order (
+  data: OrderData,
+  private state: OrderState = blankState(),
+)>
+  <div class="store-orders-order stack is-lg">
+    <header class="store-orders-order-head">
+      <div class="stack is-xs">
+        <p class="eyebrow">
+          <a class="link-action" href={data.path}>Orders</a>
+        </p>
+        <h1>{data.title}</h1>
+        <div class="cluster is-sm">
+          <span class="store-orders-order-date">{formatInstant(data.order.placedAt)}</span>
+          <PaymentBadge
+            status={data.order.paymentStatus}
+            canceled={data.order.canceledAt !== null}
+          />
+          <FulfillmentBadge status={data.order.fulfillmentStatus} />
+        </div>
+      </div>
+
+      <div class="cluster is-sm">
+        <Button
+          e:if={data.canFulfill}
+          variant="primary"
+          disabled={openUnits(data.order) === 0 || data.order.canceledAt !== null}
+          onclick={() => startFulfill(state, data.order)}
+        >
+          Fulfill…
+        </Button>
+        <Button
+          e:if={data.canRefund}
+          variant="outline"
+          disabled={leftCents(data.order) <= 0}
+          onclick={() => startRefund(state, data.order)}
+        >
+          Refund…
+        </Button>
+      </div>
+    </header>
+
+    <div class="store-orders-order-columns">
+      <div class="stack is-lg">
+        <Card title="Items">
+          <CardContent>
+            <Table label="Items of the order">
+              <table>
+                <thead>
+                  <tr>
+                    <TableHead>Item</TableHead>
+                    <TableHead>SKU</TableHead>
+                    <TableHead align="end">Price</TableHead>
+                    <TableHead align="end">Quantity</TableHead>
+                    <TableHead align="end">Amount</TableHead>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr e:for={line of data.order.lines}>
+                    <TableCell wrap>
+                      <span class="store-orders-order-item">{lineName(line)}</span>
+                      <span class="store-orders-order-note">{lineNote(line)}</span>
+                    </TableCell>
+                    <TableCell class="font-mono">{line.sku}</TableCell>
+                    <TableCell align="end">
+                      {formatMoney(line.unitPriceCents, data.order.currency)}
+                    </TableCell>
+                    <TableCell align="end">{line.quantity}</TableCell>
+                    <TableCell align="end">
+                      {formatMoney(line.amountCents, data.order.currency)}
+                    </TableCell>
+                  </tr>
+                </tbody>
+              </table>
+            </Table>
+
+            <div class="store-orders-order-totals">
+              <OrderTotals
+                subtotalCents={data.order.subtotalCents}
+                shippingCents={data.order.shippingCents}
+                shippingName={data.order.shippingRateName}
+                taxLines={data.order.taxLines}
+                totalCents={data.order.totalCents}
+                currency={data.order.currency}
+                refundedCents={data.order.refundedCents}
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card title="Shipments">
+          <CardContent>
+            <p e:if={data.order.fulfillments.length === 0} class="store-orders-order-none">
+              Nothing has shipped yet.
+            </p>
+            <ul class="store-orders-order-records">
+              <li e:for={fulfillment of data.order.fulfillments}>
+                <div class="store-orders-order-record">
+                  <strong>{carrierName(fulfillment.carrier)}</strong>
+                  <span>{formatDay(fulfillment.shippedAt)}</span>
+                </div>
+                <p class="store-orders-order-note">{shippedLines(data.order, fulfillment)}</p>
+                <p e:if={fulfillment.trackingNumber !== null} class="store-orders-order-tracking">
+                  Tracking
+                  <a
+                    e:if={fulfillment.trackingUrl !== null}
+                    class="link-action"
+                    href={fulfillment.trackingUrl ?? ""}
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    {fulfillment.trackingNumber}
+                  </a>
+                  <span e:else class="font-mono">{fulfillment.trackingNumber}</span>
+                </p>
+              </li>
+            </ul>
+          </CardContent>
+        </Card>
+
+        <Card e:if={data.order.refunds.length > 0} title="Refunds">
+          <CardContent>
+            <ul class="store-orders-order-records">
+              <li e:for={refund of data.order.refunds}>
+                <div class="store-orders-order-record">
+                  <strong>{formatMoney(refund.amountCents, data.order.currency)}</strong>
+                  <span>{formatDay(refund.refundedAt)}</span>
+                </div>
+                <p class="store-orders-order-note">{refundNote(data.order, refund)}</p>
+              </li>
+            </ul>
+          </CardContent>
+        </Card>
+
+        <Card title="Timeline">
+          <CardContent>
+            <ol class="store-orders-order-timeline">
+              <li e:for={event of timeline(data.order)}>
+                <span class="store-orders-order-dot" aria-hidden="true"></span>
+                <div>
+                  <p class="store-orders-order-event">{EVENT_NAMES[event.kind]}</p>
+                  <p class="store-orders-order-note">{eventNote(event)}</p>
+                </div>
+                <time class="store-orders-order-when">{formatInstant(event.occurredAt)}</time>
+              </li>
+            </ol>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div class="stack is-lg">
+        <Card title="Customer">
+          <CardContent>
+            <p class="store-orders-order-item">{data.order.customerName}</p>
+            <p>
+              <a class="link-action" href={`mailto:${data.order.email}`}>{data.order.email}</a>
+            </p>
+            <p>
+              <a class="link-action" href={customerUrl(data)}>Orders of this customer</a>
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card title="Ships to">
+          <CardContent>
+            <address class="store-orders-order-address">
+              <span e:for={line of addressLines(data.order.shipping)}>{line}</span>
+            </address>
+          </CardContent>
+        </Card>
+
+        <Card e:if={data.order.billing !== null} title="Billed to">
+          <CardContent>
+            <address class="store-orders-order-address">
+              <span e:for={line of addressLines(data.order.billing ?? data.order.shipping)}>
+                {line}
+              </span>
+            </address>
+          </CardContent>
+        </Card>
+
+        <Card title="Payment">
+          <CardContent>
+            <p e:if={data.order.paidAt === null} class="store-orders-order-none">
+              This order is not paid.
+            </p>
+            <dl e:else class="store-orders-order-facts">
+              <div>
+                <dt>Paid</dt>
+                <dd>{formatMoney(data.order.paidCents ?? 0, data.order.currency)}</dd>
+              </div>
+              <div>
+                <dt>Refunded</dt>
+                <dd>{formatMoney(data.order.refundedCents, data.order.currency)}</dd>
+              </div>
+              <div>
+                <dt>Processing fee</dt>
+                <dd>{formatMoney(data.order.processorFeeCents ?? 0, data.order.currency)}</dd>
+              </div>
+              <div class="is-strong">
+                <dt>Net</dt>
+                <dd>{formatMoney(netCents(data.order), data.order.currency)}</dd>
+              </div>
+              <div>
+                <dt>Paid on</dt>
+                <dd>{formatDay(data.order.paidAt ?? data.order.placedAt)}</dd>
+              </div>
+              <div>
+                <dt>{data.order.paymentVendor}</dt>
+                <dd class="font-mono store-orders-order-reference">
+                  {data.order.paymentReference}
+                </dd>
+              </div>
+            </dl>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+
+    <Dialog
+      open={state.fulfillOpen}
+      title="Fulfill items"
+      description="Record a shipment. The customer is emailed the tracking number."
+    >
+      <form class="stack is-md" onsubmit={() => fulfillNow(data, state)}>
+        <div class="store-orders-order-dialog-lines">
+          <div e:for={line of state.fulfillLines} class="store-orders-order-dialog-line">
+            <span>
+              {line.name}
+              <span class="store-orders-order-note">{line.max} to ship</span>
+            </span>
+            <NumberInput
+              value={line.quantity}
+              min={0}
+              max={line.max}
+              size="sm"
+              aria-label={`Quantity of ${line.name}`}
+            />
+          </div>
+        </div>
+
+        <Field label="Carrier">
+          <NativeSelect name="carrier" value={state.carrier} options={CARRIER_OPTIONS} block />
+        </Field>
+
+        <Field label="Tracking number">
+          <Input name="trackingNumber" value={state.trackingNumber} autocomplete="off" />
+        </Field>
+
+        <p class="store-orders-order-dialog-error error" role="alert">{state.error}</p>
+
+        <DialogFooter>
+          <DialogClose>
+            <Button>Cancel</Button>
+          </DialogClose>
+          <Button type="submit" variant="primary" loading={state.saving}>Fulfill</Button>
+        </DialogFooter>
+      </form>
+    </Dialog>
+
+    <Dialog
+      open={state.refundOpen}
+      title="Refund"
+      description={`${formatMoney(leftCents(data.order), data.order.currency)} of the payment can be refunded.`}
+    >
+      <form class="stack is-md" onsubmit={() => refundNow(data, state)}>
+        <div class="store-orders-order-dialog-lines">
+          <div e:for={line of state.refundLines} class="store-orders-order-dialog-line">
+            <span>
+              {line.name}
+              <span class="store-orders-order-note">{line.max} can be refunded</span>
+            </span>
+            <NumberInput
+              value={line.quantity}
+              min={0}
+              max={line.max}
+              size="sm"
+              aria-label={`Quantity of ${line.name}`}
+              onValueChange={(quantity) => setRefundQuantity(state, data.order, line, quantity)}
+            />
+          </div>
+        </div>
+
+        <Field label="Amount" description="Filled in from the quantities, with their tax.">
+          <NumberInput
+            name="amount"
+            value={state.refundAmount}
+            min={0}
+            step={0.01}
+            buttons="none"
+            format={{ style: "currency", currency: data.order.currency }}
+          />
+        </Field>
+
+        <Field label="Reason">
+          <Input name="reason" value={state.reason} placeholder="Arrived damaged" />
+        </Field>
+
+        <Label>
+          <Checkbox name="restock" checked={state.restock} />
+          Put the refunded items back in stock
+        </Label>
+
+        <p class="store-orders-order-dialog-error error" role="alert">{state.error}</p>
+
+        <DialogFooter>
+          <DialogClose>
+            <Button>Cancel</Button>
+          </DialogClose>
+          <Button
+            type="submit"
+            variant="danger"
+            class="store-orders-order-refund"
+            loading={state.saving}
+          >
+            {refundLabel(state, data.order)}
+          </Button>
+        </DialogFooter>
+      </form>
+    </Dialog>
+  </div>
+</Order>

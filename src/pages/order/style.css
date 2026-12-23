@@ -1,0 +1,178 @@
+@layer templates {
+  /* The title at the start and the two actions at the end. */
+  .store-orders-order-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+
+  .store-orders-order-date {
+    color: var(--ink-soft);
+  }
+
+  /* The order at the start and the customer beside it. One column on a phone. */
+  .store-orders-order-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+    align-items: start;
+  }
+
+  @media (min-width: 64rem) {
+    .store-orders-order-columns {
+      grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);
+    }
+  }
+
+  .store-orders-order-item {
+    display: block;
+    color: var(--ink);
+    font-weight: var(--weight-medium);
+  }
+
+  .store-orders-order-note {
+    display: block;
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  .store-orders-order-none {
+    margin: 0;
+    color: var(--ink-soft);
+  }
+
+  /* The totals sit under the items, at the end of the card. */
+  .store-orders-order-totals {
+    max-width: 22rem;
+    margin-top: var(--space-6);
+    margin-inline-start: auto;
+  }
+
+  .store-orders-order-records {
+    display: grid;
+    gap: var(--space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .store-orders-order-records li + li {
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--rule);
+  }
+
+  .store-orders-order-record {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+
+  .store-orders-order-record span {
+    color: var(--ink-soft);
+  }
+
+  .store-orders-order-tracking {
+    margin: var(--space-1) 0 0;
+    font-size: var(--text-sm);
+  }
+
+  /* Each step is a dot, what happened, and when. */
+  .store-orders-order-timeline {
+    display: grid;
+    gap: var(--space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .store-orders-order-timeline li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--space-3);
+    align-items: baseline;
+  }
+
+  .store-orders-order-dot {
+    width: var(--space-2);
+    height: var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--ink-dim);
+  }
+
+  .store-orders-order-event {
+    margin: 0;
+    color: var(--ink);
+  }
+
+  .store-orders-order-when {
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+    white-space: nowrap;
+  }
+
+  .store-orders-order-address {
+    display: grid;
+    font-style: normal;
+  }
+
+  .store-orders-order-facts {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+  }
+
+  .store-orders-order-facts div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+
+  .store-orders-order-facts dt {
+    color: var(--ink-soft);
+    font-weight: var(--weight-regular);
+  }
+
+  .store-orders-order-facts dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+
+  .store-orders-order-facts .is-strong dt,
+  .store-orders-order-facts .is-strong dd {
+    color: var(--ink);
+    font-weight: var(--weight-semibold);
+  }
+
+  .store-orders-order-reference {
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+  }
+
+  .store-orders-order-dialog-lines {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  /* A line's name at the start and its quantity at the end. */
+  .store-orders-order-dialog-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+
+  /* The error keeps its line while it is empty, so the dialog does not move. */
+  .store-orders-order-dialog-error {
+    min-height: 1.5em;
+    margin: 0;
+  }
+
+  /* Wide enough for any amount, so the button keeps its size as the amount changes. */
+  .store-orders-order-refund {
+    min-width: 11rem;
+  }
+}

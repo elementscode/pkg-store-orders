@@ -1,0 +1,29 @@
+@layer templates {
+  /* The search and the filters on one line that wraps on a narrow screen. */
+  .store-orders-list-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .store-orders-list-search {
+    flex: 1 1 16rem;
+    min-width: 12rem;
+  }
+
+  /* The rows stay in place while the next page is read. */
+  .store-orders-list-loading {
+    opacity: 0.6;
+  }
+
+  .store-orders-list-name,
+  .store-orders-list-email {
+    display: block;
+  }
+
+  .store-orders-list-email {
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+}

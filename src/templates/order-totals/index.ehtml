@@ -1,0 +1,65 @@
+import "./style.css";
+import { TaxLine, formatMoney, formatRate } from "../../models";
+
+function shippingLabel(name: string): string {
+  if (name === "") {
+    return "Shipping";
+  }
+
+  return `Shipping, ${name}`;
+}
+
+/* An order ships at no charge when a rate was chosen and its price is 0. */
+function shippingAmount(cents: number, name: string, currency: string): string {
+  if (name === "") {
+    return "Enter your address";
+  }
+
+  if (cents === 0) {
+    return "No charge";
+  }
+
+  return formatMoney(cents, currency);
+}
+
+/**
+ * The totals of an order or of a quote: subtotal, shipping, each tax line
+ * and the total, and what was refunded when anything was. shippingName is
+ * the name of the shipping rate, and is empty while none is chosen.
+ */
+<OrderTotals (
+  subtotalCents: number,
+  shippingCents: number,
+  shippingName: string,
+  taxLines: TaxLine[],
+  totalCents: number,
+  currency: string,
+  refundedCents: number = 0,
+)>
+  <dl class="store-orders-totals">
+    <div class="store-orders-totals-row">
+      <dt>Subtotal</dt>
+      <dd>{formatMoney(subtotalCents, currency)}</dd>
+    </div>
+
+    <div class="store-orders-totals-row">
+      <dt>{shippingLabel(shippingName)}</dt>
+      <dd>{shippingAmount(shippingCents, shippingName, currency)}</dd>
+    </div>
+
+    <div e:for={tax of taxLines} class="store-orders-totals-row">
+      <dt>{tax.name} ({formatRate(tax.rateBasisPoints)})</dt>
+      <dd>{formatMoney(tax.amountCents, currency)}</dd>
+    </div>
+
+    <div class="store-orders-totals-row is-total">
+      <dt>Total</dt>
+      <dd>{formatMoney(totalCents, currency)}</dd>
+    </div>
+
+    <div e:if={refundedCents > 0} class="store-orders-totals-row">
+      <dt>Refunded</dt>
+      <dd>{formatMoney(-refundedCents, currency)}</dd>
+    </div>
+  </dl>
+</OrderTotals>

@@ -29,6 +29,5 @@ export {
   placeOrder,
   recordPayment,
   refund,
-  refundAmountOf,
 } from "./services";
 export { confirmationEmail, shippingEmail } from "./emails";
