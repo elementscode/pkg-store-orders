@@ -13,6 +13,7 @@ import {
   startPayment,
   storeOrdersOptions,
 } from "./configure";
+import { removeCheckoutDraft } from "./drafts";
 import { orderConfirmationData, orderShippedData } from "./email-data";
 import {
   Address,
@@ -369,6 +370,7 @@ interface LockedOrder {
   paidAt: Date | null;
   canceledAt: Date | null;
   vendorId: string | null;
+  cartToken: string | null;
 }
 
 function lockOrder(orderId: string): LockedOrder {
@@ -378,7 +380,8 @@ function lockOrder(orderId: string): LockedOrder {
       number,
       paidAt,
       canceledAt,
-      vendorId
+      vendorId,
+      cartToken
     from storeOrders.orders
     where id = ${orderId}
     for update
@@ -424,7 +427,8 @@ function sendShipped(order: Order, fulfillment: Fulfillment, at: Date): void {
 
 /**
  * Records that an order was paid. In one transaction it writes the payment
- * on the order, adds the paid event and calls the app's `onPaid` hook. It
+ * on the order, adds the paid event, deletes the checkout draft of the
+ * order's cart and calls the app's `onPaid` hook. It
  * then hands the confirmation email to the `onConfirmationEmail` hook, unless
  * `opts.notify` is false. A second call with the same vendorId changes
  * nothing and sends nothing. A payment whose amount is not the order's total
@@ -481,6 +485,12 @@ export function recordPayment(
     `;
 
     addEvent(orderId, OrderEventKind.Paid, paidAt, null, `${paid.vendor} ${paid.vendorId}`);
+
+    // The checkout of the cart is done, so what its shopper typed is
+    // deleted: a later cart with the same token starts with an empty form.
+    if (locked.cartToken !== null) {
+      removeCheckoutDraft(locked.cartToken);
+    }
 
     const order = findOrder(orderId);
 

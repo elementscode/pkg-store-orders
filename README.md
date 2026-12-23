@@ -83,6 +83,7 @@ in `bigint`. Every table has `id`, `createdAt`, `updatedAt` and a
 | `events` | `orderId`, `kind`, `occurredAt`, `userId`, `note`: the timeline |
 | `shippingRates` | `name`, `countries` (`text[]`, empty for every country), `minOrderCents`, `maxOrderCents` (null for no limit), `priceCents`, `position`, `active` |
 | `taxRates` | `country`, `region` (null for a rate charged in every region of the country), `name`, `rateBasisPoints`, `appliesToShipping`; unique `(country, region)` |
+| `checkoutDrafts` | `cartToken` (the token of the app's cart, unique), `email`, `name`, `line1`, `line2`, `city`, `region`, `postalCode`, `country` (each as the shopper typed it, complete or not, or null while empty), `shippingRateId` (bare uuid of the chosen shipping rate, or null). One row for a cart: its checkout form before an order is placed. `updatedAt` is when the shopper last changed a field. |
 
 The view `orderTotals` has one row for each order with `customerName`,
 `units`, `subtotalCents`, `taxCents`, `totalCents`, `refundedCents`,
@@ -192,7 +193,10 @@ pages do.
 | `pendingOrderOfCart(cartToken: string): Order \| null` | The newest order of a cart that is neither paid nor canceled. |
 | `beginPayment(orderId: string): { url: string }` | Calls `startPayment` and returns the payment page's address. |
 | `confirmReturn(token: string, vendorId: string): Order` | Calls `confirmPayment`, and `recordPayment` when the hook says the payment was made. |
-| `recordPayment(orderId: string, paid: PaidResult, at?: Date, opts?: { notify?: boolean }): Order` | Marks the order paid, adds the event and calls `onPaid` in one transaction, then calls `onConfirmationEmail`. The same `vendorId` a second time changes nothing. An amount that is not the order's total is refused. `notify: false` sends no email. |
+| `saveCheckoutDraft(cartToken: string, fields: CheckoutFields): void` | Writes the checkout draft of a cart, or changes the one it has. Each field is stored as typed, so half an email address is saved. An empty `cartToken` saves nothing. |
+| `findCheckoutDraft(cartToken: string): CheckoutDraft \| null` | The checkout draft of a cart: the nine fields of the form, empty where nothing was typed, and `updatedAt`. |
+| `removeCheckoutDraft(cartToken: string): void` | Deletes the checkout draft of a cart. |
+| `recordPayment(orderId: string, paid: PaidResult, at?: Date, opts?: { notify?: boolean }): Order` | Marks the order paid, adds the event, deletes the checkout draft of the order's cart and calls `onPaid` in one transaction, then calls `onConfirmationEmail`. The same `vendorId` a second time changes nothing. An amount that is not the order's total is refused. `notify: false` sends no email. |
 | `cancelOrder(orderId: string, at?: Date): Order` | Cancels an unpaid order and calls `onCanceled`. |
 | `fulfill(orderId: string, input: FulfillInput): Fulfillment` | Records a shipment and calls `onFulfilled`, then calls `onShippedEmail`. With no `lines` it ships every unit left. `shippedAt` dates it, and `notify: false` sends no email. |
 | `refund(orderId: string, input: RefundInput): Refund` | Refunds lines or an amount: checks what is left of the payment, calls `refundPayment`, writes the refund and calls `onRefunded`. `at` dates it. |
@@ -232,7 +236,7 @@ order.
 
 | `StoreOrdersAction` | Guards |
 |---|---|
-| `Shop` | The `checkout`, `checkout-return` and `confirmation` pages, `checkoutQuote`, `checkoutPlace`. A signed-out shopper checks out when the app's hook returns `true` for it. |
+| `Shop` | The `checkout`, `checkout-return` and `confirmation` pages, `checkoutQuote`, `checkoutSaveDraft`, `checkoutPlace`. A signed-out shopper checks out when the app's hook returns `true` for it. |
 | `ReadOwn` | The `account-orders` and `account-order` pages. |
 | `Read` | The `orders`, `order` and `customers` pages. |
 | `Fulfill` | `fulfillOrder`, and the Fulfill button of the `order` page. |
@@ -272,16 +276,27 @@ page shows the last page. The `customers` page may be
 routed at any path: its search and its page links use the path of the
 request.
 
-What a shopper enters at checkout is kept by the order the checkout places,
-not by the browser. "Continue to payment" places the order with the cart's
-token. While that order waits for its payment, `checkout` starts its form
-with the order's email, address and shipping rate, whether the shopper came
-back by the payment page's cancel link (`?canceled=<token>`, which also
-shows one line that the payment was not completed), by the Back button, or
-by opening the page again. Continuing again goes on with the same order. An
-app must pass the `cartToken` and `cartLinesOfToken` hooks for this. With no
-waiting order, a signed-in shopper's form starts with the address of their
-latest order. A waiting order is canceled when the shopper continues with a
+What a shopper enters at checkout is kept by a draft as they move between
+fields, and by the order after "Continue to payment". Neither is kept by the
+browser. Each time a field changes (the `change` event of an input or a
+select, or a shipping rate chosen), the page calls `checkoutSaveDraft` with
+the whole form, and the cart's row in `checkoutDrafts` is written. Nothing on
+the page waits for a save, and a save that fails is sent again with the next
+change. A reload, or leaving and coming back before any order is placed,
+starts the form with the draft, complete or not. "Continue to payment" places
+the order with the cart's token. While that order waits for its payment,
+`checkout` starts its form with the order's email, address and shipping
+rate, whether the shopper came back by the payment page's cancel link
+(`?canceled=<token>`, which also shows one line that the payment was not
+completed), by the Back button, or by opening the page again. Continuing
+again goes on with the same order. A draft whose `updatedAt` is later than
+the waiting order's `placedAt` comes before the order, so a field changed
+after coming back is kept too. The draft's shipping rate is chosen when it
+still ships to the draft's country. A signed-in shopper's email is the
+account's, whatever the draft holds. An app must pass the `cartToken` and
+`cartLinesOfToken` hooks for this. With no draft and no waiting order, a
+signed-in shopper's form starts with the address of their latest order. The
+draft is deleted when the cart's order is paid. A waiting order is canceled when the shopper continues with a
 changed address, rate or cart, when its payment cannot be started, and by
 `cancelOrder`.
 

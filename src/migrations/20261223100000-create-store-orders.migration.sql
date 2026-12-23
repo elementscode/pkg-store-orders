@@ -519,6 +519,42 @@ create or replace trigger taxRatesTouchUpdatedAt
   before update on storeOrders.taxRates
   for each row execute function storeOrders.touchUpdatedAt();
 
+-- What a shopper has typed into the checkout form of a cart, saved as they
+-- move between fields, so a reload finds the form as they left it. One row
+-- for a cart. Each field is kept as it was typed, complete or not, and is
+-- null while it is empty. updatedAt is when the shopper last changed a
+-- field: the checkout compares it with the placedAt of the cart's waiting
+-- order and starts with the newer of the two. The row is deleted when the
+-- cart's order is paid.
+create table if not exists storeOrders.checkoutDrafts (
+  id uuid primary key default uuidGenerateV7(),
+  createdAt timestamptz not null default now(),
+  updatedAt timestamptz not null default now(),
+
+  -- The token of the app's cart, which the app's checkout passes, as on
+  -- storeOrders.orders.cartToken.
+  cartToken text not null check (cartToken <> ''),
+  email text check (email <> ''),
+  name text check (name <> ''),
+  line1 text check (line1 <> ''),
+  line2 text check (line2 <> ''),
+  city text check (city <> ''),
+  region text check (region <> ''),
+  postalCode text check (postalCode <> ''),
+  country text check (country <> ''),
+
+  -- The id of the shipping rate that was chosen, a storeOrders.shippingRates.id.
+  -- It is not a foreign key: a rate that was removed since is one the first
+  -- quote does not offer, and the draft's other fields are kept.
+  shippingRateId uuid,
+
+  constraint checkoutDraftsCartToken unique (cartToken)
+);
+
+create or replace trigger checkoutDraftsTouchUpdatedAt
+  before update on storeOrders.checkoutDrafts
+  for each row execute function storeOrders.touchUpdatedAt();
+
 -- Every order with its totals and its two statuses, computed from its rows.
 -- Every list, filter and page reads an order here, so they agree.
 --

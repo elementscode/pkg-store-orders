@@ -433,6 +433,49 @@ test("schema", () => {
     }, "rate_basis_points");
   });
 
+  test("a cart has one checkout draft, and a field of a draft is text or null", () => {
+    const cartToken = `cart-${crypto.randomUUID()}`;
+
+    db.query`
+      insert into storeOrders.checkoutDrafts (
+        cartToken,
+        city
+      ) values (
+        ${cartToken},
+        'Portland'
+      )
+    `;
+
+    refused(() => {
+      db.query`
+        insert into storeOrders.checkoutDrafts (
+          cartToken
+        ) values (
+          ${cartToken}
+        )
+      `;
+    }, "checkout_drafts_cart_token");
+
+    refused(() => {
+      db.query`
+        update storeOrders.checkoutDrafts
+        set city = ''
+        where cartToken = ${cartToken}
+      `;
+    }, "city_check");
+
+    // The update asks for a day in 2001, and the trigger writes the time of
+    // the update over it.
+    const touched = db.query<{ updatedAt: Date }>`
+      update storeOrders.checkoutDrafts
+      set updatedAt = '2001-01-01T00:00:00Z'
+      where cartToken = ${cartToken}
+      returning updatedAt
+    `.firstOrThrow();
+
+    assert(touched.updatedAt.getFullYear() > 2001, "updatedAt is set by its trigger");
+  });
+
   test("an update of a row of every table of an order sets updatedAt", () => {
     allowAll();
 

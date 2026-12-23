@@ -1,5 +1,6 @@
 export { configure, StoreOrdersHooks, StoreOrdersOptions } from "./configure";
 export * from "./models";
+export { findCheckoutDraft, removeCheckoutDraft, saveCheckoutDraft } from "./drafts";
 export {
   customers,
   findOrder,

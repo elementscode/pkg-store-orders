@@ -18,6 +18,7 @@ import { TaxRates } from "./pages/tax-rates/template";
 import {
   checkoutPlace,
   checkoutQuote,
+  checkoutSaveDraft,
   deleteShippingRate,
   deleteTaxRate,
   fulfillOrder,
@@ -47,6 +48,8 @@ const ADDRESS = {
 
 const FORM = { email: "ada@test.dev", shipping: ADDRESS, shippingRateId: NO_ID };
 
+const FIELDS = { ...ADDRESS, email: "ada@test.dev", line2: "", shippingRateId: NO_ID };
+
 const ACTIONS = [
   StoreOrdersAction.Shop,
   StoreOrdersAction.ReadOwn,
@@ -65,6 +68,7 @@ const GUARDED: Record<StoreOrdersAction, Record<string, () => unknown>> = {
     "confirmation load": () => confirmationLoad(REQUEST, RESPONSE),
     checkoutQuote: () => checkoutQuote(null, "US", null, null),
     checkoutPlace: () => checkoutPlace(null, FORM),
+    checkoutSaveDraft: () => checkoutSaveDraft("cart-of-nobody", FIELDS),
   },
 
   [StoreOrdersAction.ReadOwn]: {

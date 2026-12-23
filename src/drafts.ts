@@ -1,0 +1,106 @@
+import { db } from "@elements/app";
+import { CheckoutDraft, CheckoutFields } from "./models";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/* A field as it is stored: the text as it was typed, or null when it is
+   empty. A draft is saved while it is typed, so nothing here refuses a
+   value that is not complete yet. */
+function typed(value: unknown): string | null {
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+/* The id of a shipping rate, or null for a value that is not an id. */
+function rateId(value: unknown): string | null {
+  return typeof value === "string" && UUID.test(value) ? value : null;
+}
+
+/**
+ * Saves the checkout form of a cart as its shopper left it: the cart's one
+ * draft is written, or changed when the cart has one. Every field is kept
+ * as it was typed, so half an email address is saved. An empty cartToken
+ * saves nothing.
+ *
+ * @server
+ */
+export function saveCheckoutDraft(cartToken: string, fields: CheckoutFields): void {
+  if (typed(cartToken) === null) {
+    return;
+  }
+
+  db.query`
+    insert into storeOrders.checkoutDrafts (
+      cartToken,
+      email,
+      name,
+      line1,
+      line2,
+      city,
+      region,
+      postalCode,
+      country,
+      shippingRateId
+    ) values (
+      ${cartToken},
+      ${typed(fields.email)},
+      ${typed(fields.name)},
+      ${typed(fields.line1)},
+      ${typed(fields.line2)},
+      ${typed(fields.city)},
+      ${typed(fields.region)},
+      ${typed(fields.postalCode)},
+      ${typed(fields.country)},
+      ${rateId(fields.shippingRateId)}
+    )
+    on conflict (cartToken) do update
+    set
+      email = excluded.email,
+      name = excluded.name,
+      line1 = excluded.line1,
+      line2 = excluded.line2,
+      city = excluded.city,
+      region = excluded.region,
+      postalCode = excluded.postalCode,
+      country = excluded.country,
+      shippingRateId = excluded.shippingRateId
+  `;
+}
+
+/**
+ * The draft of a cart's checkout form, or null when the cart has none. A
+ * field that was not filled in is empty.
+ *
+ * @server
+ */
+export function findCheckoutDraft(cartToken: string): CheckoutDraft | null {
+  const found = db.query<CheckoutDraft>`
+    select
+      coalesce(email, '') as email,
+      coalesce(name, '') as name,
+      coalesce(line1, '') as line1,
+      coalesce(line2, '') as line2,
+      coalesce(city, '') as city,
+      coalesce(region, '') as region,
+      coalesce(postalCode, '') as postalCode,
+      coalesce(country, '') as country,
+      coalesce(shippingRateId::text, '') as shippingRateId,
+      updatedAt
+    from storeOrders.checkoutDrafts
+    where cartToken = ${cartToken}
+  `.all();
+
+  return found.at(0) ?? null;
+}
+
+/**
+ * Deletes the draft of a cart's checkout form. A cart with no draft changes
+ * nothing.
+ *
+ * @server
+ */
+export function removeCheckoutDraft(cartToken: string): void {
+  db.query`
+    delete from storeOrders.checkoutDrafts
+    where cartToken = ${cartToken}
+  `;
+}

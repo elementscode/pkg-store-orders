@@ -5,8 +5,10 @@ import {
   currentUserId,
   readCartLinesOfToken,
 } from "./configure";
+import { saveCheckoutDraft } from "./drafts";
 import {
   Address,
+  CheckoutFields,
   FulfillInput,
   Order,
   OrderLineInput,
@@ -133,6 +135,24 @@ export function checkoutQuote(
   const lines = readCartLinesOfToken(cartToken);
 
   return { lines, quote: quote({ lines, country, region, shippingRateId }) };
+}
+
+/**
+ * Saves the checkout form of the shopper's cart as it is now, so a reload
+ * or a later visit finds what was typed before any order is placed. The
+ * checkout page calls it when a field changes, with the whole form each
+ * time. A cart with no token saves nothing.
+ *
+ * @rpc
+ */
+export function checkoutSaveDraft(cartToken: string | null, form: CheckoutFields): void {
+  authorize(StoreOrdersAction.Shop);
+
+  if (cartToken === null) {
+    return;
+  }
+
+  saveCheckoutDraft(cartToken, form);
 }
 
 /* What a hook's out-of-stock error carries, whatever package threw it. */

@@ -4,13 +4,15 @@ import {
   Request,
   Response,
   ValidationError,
+  db,
   test,
   assert,
   equal,
   throws,
 } from "@elements/app";
 import { configure, StoreOrdersHooks } from "./configure";
-import { Carrier, OrderLineInput, PaymentStatus } from "./models";
+import { findCheckoutDraft, removeCheckoutDraft, saveCheckoutDraft } from "./drafts";
+import { Carrier, CheckoutFields, OrderLineInput, PaymentStatus } from "./models";
 import { findOrder, findOrderByToken, listOrders } from "./orders";
 import accountOrderLoad from "./pages/account-order";
 import { AccountOrder } from "./pages/account-order/template";
@@ -22,8 +24,14 @@ import checkoutReturnLoad from "./pages/checkout-return";
 import { CheckoutReturn } from "./pages/checkout-return/template";
 import confirmationLoad from "./pages/confirmation";
 import { Confirmation } from "./pages/confirmation/template";
-import { checkoutPlace, checkoutQuote } from "./rpc";
-import { fulfill, linkOrdersToUser, placeOrder, recordPayment } from "./services";
+import { checkoutPlace, checkoutQuote, checkoutSaveDraft } from "./rpc";
+import {
+  fulfill,
+  linkOrdersToUser,
+  placeCartOrder,
+  placeOrder,
+  recordPayment,
+} from "./services";
 import {
   Place,
   addressIn,
@@ -69,6 +77,34 @@ function formFor(place: Place, email: string) {
     email,
     shipping: addressIn(place),
     shippingRateId: place.standard.id,
+  };
+}
+
+/* The checkout form with nothing typed into it. */
+const EMPTY: CheckoutFields = {
+  email: "",
+  name: "",
+  line1: "",
+  line2: "",
+  city: "",
+  region: "",
+  postalCode: "",
+  country: "",
+  shippingRateId: "",
+};
+
+/* The checkout form filled in for a place, with express shipping chosen. */
+function fieldsFor(place: Place, email: string): CheckoutFields {
+  return {
+    email,
+    name: "Ada Moss",
+    line1: "12 Kiln Lane",
+    line2: "Unit 4",
+    city: "Portland",
+    region: place.region,
+    postalCode: "97201",
+    country: place.country,
+    shippingRateId: place.express.id,
   };
 }
 
@@ -331,6 +367,168 @@ test("storefront", () => {
     equal(data.form.email, email);
     equal(data.form.line1, "9 Wheel Street");
     equal(data.form.city, "Salem");
+  });
+
+  test("a draft comes back from the checkout page with every field and the rate, with no order placed", () => {
+    const place = makePlace();
+    const email = makeEmail();
+
+    shop(twoLines());
+    checkoutSaveDraft(cart, { ...EMPTY, email, name: "Ada" });
+    checkoutSaveDraft(cart, fieldsFor(place, email));
+
+    const data = checkoutLoad(request({}), RESPONSE);
+    const page = new Checkout({ data }).toHtml();
+
+    equal(data.form, fieldsFor(place, email));
+    equal(data.quote.shippingRateId, place.express.id);
+    equal(data.quote.shippingCents, 2500);
+    equal(data.notice, "");
+    assert(page.includes(`value='${email}'`), "the page has the email");
+    assert(page.includes("value='Unit 4'"), "the page has the second line of the address");
+    equal(listOrders({ email }).total, 0);
+  });
+
+  test("a draft of one field is saved as it was typed, and the rest of the form is empty", () => {
+    shop(twoLines());
+    checkoutSaveDraft(cart, { ...EMPTY, email: "ada@" });
+
+    const onlyEmail = checkoutLoad(request({}), RESPONSE).form;
+
+    checkoutSaveDraft(cart, { ...EMPTY, city: " Port" });
+
+    const onlyCity = checkoutLoad(request({}), RESPONSE).form;
+    const draft = findCheckoutDraft(cart);
+
+    equal(onlyEmail.email, "ada@");
+    equal([onlyEmail.name, onlyEmail.line1, onlyEmail.city, onlyEmail.postalCode], ["", "", "", ""]);
+    equal(onlyCity.city, " Port");
+    equal([onlyCity.email, onlyCity.name, onlyCity.line1, onlyCity.postalCode], ["", "", "", ""]);
+    equal(draft?.city, " Port");
+    equal(draft?.email, "");
+    equal(draft?.country, "");
+    equal(draft?.shippingRateId, "");
+  });
+
+  test("a draft's shipping rate that does not ship to its country is not chosen", () => {
+    const place = makePlace();
+    const elsewhere = makePlace();
+
+    shop(twoLines());
+    checkoutSaveDraft(cart, { ...fieldsFor(place, makeEmail()), shippingRateId: elsewhere.express.id });
+
+    const data = checkoutLoad(request({}), RESPONSE);
+
+    equal(data.form.country, place.country);
+    equal(data.form.shippingRateId, place.standard.id);
+  });
+
+  test("a draft newer than the cart's waiting order starts the form, and an older one does not", () => {
+    const place = makePlace();
+    const email = makeEmail();
+    const minute = 60 * 1000;
+
+    const order = {
+      userId: null,
+      email,
+      shipping: addressIn(place),
+      shippingRateId: place.standard.id,
+      lines: twoLines(),
+    };
+
+    // The shopper came back from the payment page and typed a new address.
+    shop(order.lines);
+    placeCartOrder({ ...order, cartToken: cart, at: new Date(Date.now() - minute) });
+    checkoutSaveDraft(cart, { ...fieldsFor(place, email), line1: "9 Wheel Street" });
+
+    const newer = checkoutLoad(request({}), RESPONSE);
+
+    // A draft that was saved before the order was placed.
+    shop(order.lines);
+    checkoutSaveDraft(cart, { ...fieldsFor(place, email), line1: "9 Wheel Street" });
+    placeCartOrder({ ...order, cartToken: cart, at: new Date(Date.now() + minute) });
+
+    const older = checkoutLoad(request({}), RESPONSE);
+
+    equal(newer.form, { ...fieldsFor(place, email), line1: "9 Wheel Street" });
+    equal(newer.quote.shippingCents, 2500);
+    equal(older.form.line1, "12 Kiln Lane");
+    equal(older.form.line2, "");
+    equal(older.form.shippingRateId, place.standard.id);
+  });
+
+  test("a shopper who saved a draft, continued and came back finds every field and the rate", () => {
+    const place = makePlace();
+    const email = makeEmail();
+    const fields = { ...fieldsFor(place, email), line2: "" };
+
+    shop(twoLines());
+    checkoutSaveDraft(cart, fields);
+    checkoutPlace(cart, { ...formFor(place, email), shippingRateId: place.express.id });
+
+    const order = listOrders({ email }).orders[0];
+    const data = checkoutLoad(request({}, { canceled: order.token }), RESPONSE);
+
+    equal(data.form, fields);
+    equal(data.quote.shippingCents, 2500);
+    assert(data.notice.includes("not completed"), `got ${data.notice}`);
+    assert(findOrder(order.id).canceledAt === null, "the order still waits for its payment");
+  });
+
+  test("paying the cart's order deletes its draft", () => {
+    const place = makePlace();
+    const email = makeEmail();
+
+    shop(twoLines());
+    checkoutSaveDraft(cart, fieldsFor(place, email));
+    checkoutPlace(cart, formFor(place, email));
+
+    const order = listOrders({ email }).orders[0];
+    const before = findCheckoutDraft(cart);
+
+    recordPayment(order.id, paymentOf(findOrder(order.id)), undefined, { notify: false });
+
+    const data = checkoutLoad(request({}), RESPONSE);
+
+    equal(before?.email, email);
+    equal(findCheckoutDraft(cart), null);
+    equal(data.form.email, "");
+    equal(data.form.line1, "");
+  });
+
+  test("a cart with no token saves no draft, and removing a draft leaves the cart with none", () => {
+    const place = makePlace();
+    const email = makeEmail();
+
+    shop(twoLines());
+    checkoutSaveDraft(null, fieldsFor(place, email));
+    saveCheckoutDraft("", fieldsFor(place, email));
+
+    const saved = db.query<{ total: number }>`
+      select count(*) as total
+      from storeOrders.checkoutDrafts
+      where email = ${email}
+    `.firstOrThrow();
+
+    checkoutSaveDraft(cart, fieldsFor(place, email));
+    removeCheckoutDraft(cart);
+
+    equal(saved.total, 0);
+    equal(findCheckoutDraft(cart), null);
+  });
+
+  test("a signed-in shopper's email is the account's, whatever the draft holds", () => {
+    const place = makePlace();
+    const email = makeEmail();
+
+    shop(twoLines(), { currentUserId: () => crypto.randomUUID(), currentUserEmail: () => email });
+    checkoutSaveDraft(cart, fieldsFor(place, "someone.else@test.dev"));
+
+    const data = checkoutLoad(request({}), RESPONSE);
+
+    equal(data.emailFixed, true);
+    equal(data.form.email, email);
+    equal(data.form.line2, "Unit 4");
   });
 
   test("checkoutQuote prices the cart for an address and a shipping method", () => {

@@ -185,6 +185,32 @@ export interface PlaceOrderInput {
   cartToken?: string | null;
 }
 
+/**
+ * The fields of the checkout form. A field that is not filled in is empty.
+ * region is a code, or empty for none. shippingRateId is the id of the
+ * shipping rate that is chosen, or empty.
+ */
+export interface CheckoutFields {
+  email: string;
+  name: string;
+  line1: string;
+  line2: string;
+  city: string;
+  region: string;
+  postalCode: string;
+  country: string;
+  shippingRateId: string;
+}
+
+/**
+ * The checkout form of a cart as its shopper left it, saved before any order
+ * is placed. Each field is as it was typed, complete or not. updatedAt is
+ * when the shopper last changed a field.
+ */
+export interface CheckoutDraft extends CheckoutFields {
+  updatedAt: Date;
+}
+
 /** What the onPlaced hook is told besides the order. */
 export interface PlacedContext {
   cartToken: string | null;

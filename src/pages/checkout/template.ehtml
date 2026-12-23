@@ -20,14 +20,18 @@ import {
   chosenRateId,
   formatMoney,
 } from "../../models";
-import { checkoutPlace, checkoutQuote } from "../../rpc";
+import { checkoutPlace, checkoutQuote, checkoutSaveDraft } from "../../rpc";
 import { OrderTotals } from "../../templates/order-totals";
 
-/* What the page keeps while it is open. */
+/* What the page keeps while it is open. saving is true while a save of the
+   draft is on its way, and unsaved is true when a field changed since the
+   last save was sent. */
 interface CheckoutState {
   quoting: boolean;
   placing: boolean;
   error: string;
+  saving: boolean;
+  unsaved: boolean;
 }
 
 function countryOptions(countries: Country[]): { value: string; label: string }[] {
@@ -93,17 +97,56 @@ function requote(data: CheckoutData, state: CheckoutState): void {
   state.quoting = false;
 }
 
+/* Saves the form as it is now as the cart's draft, so a reload finds what
+   was typed. One save runs at a time and each sends the whole form: a field
+   that changes while a save is on its way is sent by one more save after
+   it, so an older save never lands after a newer one. Nothing on the page
+   waits for a save or shows one. A save that fails is not reported, and the
+   next change saves the whole form again. */
+function saveDraft(data: CheckoutData, state: CheckoutState): void {
+  if (data.cartToken === null) {
+    return;
+  }
+
+  state.unsaved = true;
+
+  if (state.saving) {
+    return;
+  }
+
+  state.saving = true;
+
+  while (state.unsaved) {
+    state.unsaved = false;
+
+    try {
+      checkoutSaveDraft(data.cartToken, { ...data.form });
+    } catch (e) {
+      // Not reported: the next change saves the whole form again.
+    }
+  }
+
+  state.saving = false;
+}
+
+/* A change of the address prices the cart again, which can change the
+   shipping method that is chosen, and then saves the form. */
+function changeAddress(data: CheckoutData, state: CheckoutState): void {
+  requote(data, state);
+  saveDraft(data, state);
+}
+
 /* A country has its own regions, so the one chosen before is dropped. */
 function changeCountry(data: CheckoutData, state: CheckoutState): void {
   data.form.region = "";
 
-  requote(data, state);
+  changeAddress(data, state);
 }
 
 function chooseRate(data: CheckoutData, state: CheckoutState, rateId: string): void {
   data.form.shippingRateId = rateId;
 
-  requote(data, state);
+  changeAddress(data, state);
 }
 
 /* Places the order and sends the browser to the payment page. The button
@@ -156,13 +199,20 @@ function watchReturn(state: CheckoutState): void {
 /**
  * The checkout: the contact email, the shipping address and the shipping
  * method at the start, and the order summary beside them. The summary is
- * priced again as the address changes. "Continue to payment" places the
+ * priced again as the address changes, and the form is saved as the cart's
+ * draft each time a field changes. "Continue to payment" places the
  * order and sends the browser to the payment page. data is what load()
  * returns.
  */
 <Checkout (
   data: CheckoutData,
-  private state: CheckoutState = { quoting: false, placing: false, error: "" },
+  private state: CheckoutState = {
+    quoting: false,
+    placing: false,
+    error: "",
+    saving: false,
+    unsaved: false,
+  },
 )>
   <div class="store-orders-checkout" oninsert={() => watchReturn(state)}>
     <Empty
@@ -197,6 +247,7 @@ function watchReturn(state: CheckoutState): void {
               value={data.form.email}
               readonly={data.emailFixed}
               autocomplete="email"
+              onchange={() => saveDraft(data, state)}
             />
           </Field>
         </section>
@@ -217,19 +268,39 @@ function watchReturn(state: CheckoutState): void {
             </Field>
 
             <Field label="Full name" class="is-wide" required>
-              <Input name="name" value={data.form.name} autocomplete="name" />
+              <Input
+                name="name"
+                value={data.form.name}
+                autocomplete="name"
+                onchange={() => saveDraft(data, state)}
+              />
             </Field>
 
             <Field label="Address" class="is-wide" required>
-              <Input name="line1" value={data.form.line1} autocomplete="address-line1" />
+              <Input
+                name="line1"
+                value={data.form.line1}
+                autocomplete="address-line1"
+                onchange={() => saveDraft(data, state)}
+              />
             </Field>
 
             <Field label="Apartment, suite (optional)" class="is-wide">
-              <Input name="line2" value={data.form.line2} autocomplete="address-line2" />
+              <Input
+                name="line2"
+                value={data.form.line2}
+                autocomplete="address-line2"
+                onchange={() => saveDraft(data, state)}
+              />
             </Field>
 
             <Field label="City" required>
-              <Input name="city" value={data.form.city} autocomplete="address-level2" />
+              <Input
+                name="city"
+                value={data.form.city}
+                autocomplete="address-level2"
+                onchange={() => saveDraft(data, state)}
+              />
             </Field>
 
             <Field e:if={hasRegions(data)} label="State or province" required>
@@ -240,7 +311,7 @@ function watchReturn(state: CheckoutState): void {
                 placeholder="Select"
                 autocomplete="address-level1"
                 block
-                onchange={() => requote(data, state)}
+                onchange={() => changeAddress(data, state)}
               />
             </Field>
             <Field e:else label="Region (optional)">
@@ -248,12 +319,17 @@ function watchReturn(state: CheckoutState): void {
                 name="region"
                 value={data.form.region}
                 autocomplete="address-level1"
-                onchange={() => requote(data, state)}
+                onchange={() => changeAddress(data, state)}
               />
             </Field>
 
             <Field label="Postal code" required>
-              <Input name="postalCode" value={data.form.postalCode} autocomplete="postal-code" />
+              <Input
+                name="postalCode"
+                value={data.form.postalCode}
+                autocomplete="postal-code"
+                onchange={() => saveDraft(data, state)}
+              />
             </Field>
           </div>
         </section>
