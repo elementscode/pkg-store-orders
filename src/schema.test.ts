@@ -135,11 +135,11 @@ test("schema", () => {
           paidAt = now(),
           paidCents = 100,
           processorFeeCents = 0,
-          paymentVendor = ${paid.paymentVendor},
-          paymentReference = ${paid.paymentReference}
+          vendor = ${paid.vendor},
+          vendorId = ${paid.vendorId}
         where id = ${other.id}
       `;
-    }, "orders_payment_reference");
+    }, "orders_vendor_id");
   });
 
   test("a line has a quantity above zero and a price of zero or more", () => {

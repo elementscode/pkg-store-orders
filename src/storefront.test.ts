@@ -222,12 +222,12 @@ test("storefront", () => {
 
   test("the return page records the payment, and reports one it cannot confirm", () => {
     shop(twoLines(), {
-      confirmPayment: (reference, order) => {
-        if (reference === "wrong") {
-          return { ...paymentOf(order), reference, amountCents: 1 };
+      confirmPayment: (vendorId, order) => {
+        if (vendorId === "wrong") {
+          return { ...paymentOf(order), vendorId, amountCents: 1 };
         }
 
-        return { ...paymentOf(order), reference };
+        return { ...paymentOf(order), vendorId };
       },
     });
 
@@ -266,7 +266,7 @@ test("storefront", () => {
     assert(page.includes("9400111"), "the page has the tracking number");
     assert(page.includes("tools.usps.com"), "the page links to tracking");
     assert(page.includes("help@store.test"), "the page names the support address");
-    assert(!sent.includes(order.paymentReference ?? "pay_"), "the vendor's payment id is not sent");
+    assert(!sent.includes(order.vendorId ?? "pay_"), "the vendor's payment id is not sent");
     assert(!sent.includes("processorFeeCents"), "the processing fee is not sent");
 
     const missing = throws(() => confirmationLoad(request({ token: "nope" }), RESPONSE));

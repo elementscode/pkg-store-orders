@@ -84,8 +84,8 @@ interface OrderRow extends OrderSummary {
   shippingRateName: string;
   paidCents: number | null;
   processorFeeCents: number | null;
-  paymentVendor: string | null;
-  paymentReference: string | null;
+  vendor: string | null;
+  vendorId: string | null;
   addresses: AddressRow[];
   lines: OrderLine[];
   taxLines: TaxLine[];
@@ -179,8 +179,8 @@ function readOrders(where: Sql): Order[] {
       o.shippingRateName,
       o.paidCents,
       o.processorFeeCents,
-      o.paymentVendor,
-      o.paymentReference,
+      o.vendor,
+      o.vendorId,
       (
         select coalesce(jsonb_agg(jsonb_build_object(
           'kind', a.kind,

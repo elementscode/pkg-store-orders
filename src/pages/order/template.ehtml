@@ -121,11 +121,11 @@ function moneyOrNull(cents: number | null, currency: string): string | null {
 
 /* The payment vendor's name over its id of the payment, "Stripe reference". */
 function vendorLabel(order: Order): string {
-  if (order.paymentVendor === null) {
+  if (order.vendor === null) {
     return "Payment reference";
   }
 
-  const vendor = order.paymentVendor;
+  const vendor = order.vendor;
 
   return `${vendor.charAt(0).toUpperCase()}${vendor.slice(1)} reference`;
 }
@@ -565,7 +565,7 @@ function timeline(order: Order): OrderEvent[] {
               <DetailItem
                 label={vendorLabel(data.order)}
                 class="store-orders-order-reference"
-                value={data.order.paymentReference}
+                value={data.order.vendorId}
                 unknownLabel="No payment"
               />
             </DetailList>

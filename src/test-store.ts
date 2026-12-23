@@ -108,8 +108,8 @@ export function makeOrder(place: Place, email: string = makeEmail(), at?: Date):
 export function paymentOf(order: Order): PaidResult {
   return {
     paid: true,
-    reference: `pay_${crypto.randomUUID()}`,
     vendor: "test",
+    vendorId: `pay_${crypto.randomUUID()}`,
     amountCents: order.totalCents,
     feeCents: 252,
     paidAt: new Date(),

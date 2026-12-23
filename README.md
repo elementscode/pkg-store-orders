@@ -40,7 +40,7 @@ storeOrders.configure(config.storeOrders, {
   cartLinesOfToken: (token) => linesOfCart(token),
   cartToken: (req) => cart.tokenOf(req),
   startPayment: (order, urls) => payments.start(order, urls),
-  confirmPayment: (reference, order) => payments.confirm(reference, order),
+  confirmPayment: (vendorId, order) => payments.confirm(vendorId, order),
   refundPayment: (order, amountCents) => payments.refund(order, amountCents),
   onPlaced: (order) => inventory.reserve(order.id, order.lines),
   onPaid: (order) => inventory.commit(order.id),
@@ -72,7 +72,7 @@ in `bigint`. Every table has `id`, `createdAt`, `updatedAt` and a
 
 | Table | Columns |
 |---|---|
-| `orders` | `number` (from the sequence `orderNumbers`, starting at 1001, unique), `userId` (bare uuid of the app's user, or null for a guest), `email`, `currency`, `placedAt`, `shippingRateName` and `shippingCents` (copied), `paidAt`, `paidCents`, `processorFeeCents`, `paymentVendor`, `paymentReference` (all five null until paid; vendor and reference unique together), `canceledAt` (never set on a paid order), `token` (random, unique) |
+| `orders` | `number` (from the sequence `orderNumbers`, starting at 1001, unique), `userId` (bare uuid of the app's user, or null for a guest), `email`, `currency`, `placedAt`, `shippingRateName` and `shippingCents` (copied), `paidAt`, `paidCents`, `processorFeeCents`, `vendor`, `vendorId` (the payment vendor and its id of the payment; all five null until paid; vendor and id unique together), `canceledAt` (never set on a paid order), `token` (random, unique) |
 | `addresses` | `orderId`, `kind`, `name`, `line1`, `line2`, `city`, `region`, `postalCode`, `country` (two capital letters); unique `(orderId, kind)`; copied |
 | `lines` | `orderId`, `variantId` (bare uuid of the catalog's variant), `title`, `variantTitle`, `sku`, `unitPriceCents`, `quantity`, `position`, `amountCents` (generated); copied |
 | `taxLines` | `orderId`, `name`, `rateBasisPoints`, `amountCents`; copied |
@@ -159,7 +159,7 @@ authorize: (action) => {
 | `cartLinesOfToken` | `(token: string \| null) => OrderLineInput[] \| Promise<OrderLineInput[]>` | By the checkout page's `@rpc` functions, which have no request to read a cookie from. |
 | `cartToken` | `(req: Request) => string \| null \| Promise<string \| null>` | By the checkout page's `load`, for `data.cartToken`. An app with no such hook sets `data.cartToken` after `load` returns. |
 | `startPayment` | `(order: Order, urls: PaymentUrls) => { url: string } \| Promise<{ url: string }>` | By `beginPayment`. It returns the payment page's address, and has the vendor add its id of the payment to `urls.successUrl` as `&reference=`. |
-| `confirmPayment` | `(reference: string, order: Order) => PaidResult \| Promise<PaidResult>` | By `confirmReturn`, with the order the shopper returned for, so the hook can refuse a payment made for another order. |
+| `confirmPayment` | `(vendorId: string, order: Order) => PaidResult \| Promise<PaidResult>` | By `confirmReturn`, with the order the shopper returned for, so the hook can refuse a payment made for another order. |
 | `refundPayment` | `(order: Order, amountCents: number) => RefundResult \| Promise<RefundResult>` | By `refund`, before the refund is written. With no hook the refund is only recorded. |
 | `onPlaced` | `(order: Order, context: { cartToken: string \| null }) => unknown` | Inside `placeOrder`'s transaction. A throw refuses the order and nothing is written. |
 | `onPaid` | `(order: Order) => unknown` | Inside `recordPayment`'s transaction. |
@@ -170,7 +170,7 @@ authorize: (action) => {
 | `onShippedEmail` | `(data: OrderShippedData) => unknown` | After `fulfill` commits a shipment, unless `notify` is false. The app sends its email template that holds `<OrderShippedBody>`. With no hook no shipping email is sent. A throw leaves the shipment recorded and becomes a note on the order's timeline. |
 
 ```ts
-interface PaidResult { paid: boolean; reference: string; vendor: string; amountCents: number; feeCents: number; paidAt: Date }
+interface PaidResult { paid: boolean; vendor: string; vendorId: string; amountCents: number; feeCents: number; paidAt: Date }
 interface RefundResult { vendorId: string; amountCents: number; feeRefundedCents: number }
 interface PaymentUrls { successUrl: string; cancelUrl: string }
 ```
@@ -189,8 +189,8 @@ pages do.
 | `quote(input: QuoteInput): Quote` | Prices lines for a country and region: the shipping rates that apply, the shipping line, each tax line and the total. |
 | `placeOrder(input: PlaceOrderInput): Order` | Writes the order and the `placed` event and calls `onPlaced`, in one transaction. `at` dates a historical order. |
 | `beginPayment(orderId: string): { url: string }` | Calls `startPayment` and returns the payment page's address. |
-| `confirmReturn(token: string, reference: string): Order` | Calls `confirmPayment`, and `recordPayment` when the hook says the payment was made. |
-| `recordPayment(orderId: string, paid: PaidResult, at?: Date, opts?: { notify?: boolean }): Order` | Marks the order paid, adds the event and calls `onPaid` in one transaction, then calls `onConfirmationEmail`. The same reference a second time changes nothing. An amount that is not the order's total is refused. `notify: false` sends no email. |
+| `confirmReturn(token: string, vendorId: string): Order` | Calls `confirmPayment`, and `recordPayment` when the hook says the payment was made. |
+| `recordPayment(orderId: string, paid: PaidResult, at?: Date, opts?: { notify?: boolean }): Order` | Marks the order paid, adds the event and calls `onPaid` in one transaction, then calls `onConfirmationEmail`. The same `vendorId` a second time changes nothing. An amount that is not the order's total is refused. `notify: false` sends no email. |
 | `cancelOrder(orderId: string, at?: Date): Order` | Cancels an unpaid order and calls `onCanceled`. |
 | `fulfill(orderId: string, input: FulfillInput): Fulfillment` | Records a shipment and calls `onFulfilled`, then calls `onShippedEmail`. With no `lines` it ships every unit left. `shippedAt` dates it, and `notify: false` sends no email. |
 | `refund(orderId: string, input: RefundInput): Refund` | Refunds lines or an amount: checks what is left of the payment, calls `refundPayment`, writes the refund and calls `onRefunded`. `at` dates it. |

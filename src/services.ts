@@ -279,7 +279,7 @@ interface LockedOrder {
   number: number;
   paidAt: Date | null;
   canceledAt: Date | null;
-  paymentReference: string | null;
+  vendorId: string | null;
 }
 
 function lockOrder(orderId: string): LockedOrder {
@@ -289,7 +289,7 @@ function lockOrder(orderId: string): LockedOrder {
       number,
       paidAt,
       canceledAt,
-      paymentReference
+      vendorId
     from storeOrders.orders
     where id = ${orderId}
     for update
@@ -337,7 +337,7 @@ function sendShipped(order: Order, fulfillment: Fulfillment, at: Date): void {
  * Records that an order was paid. In one transaction it writes the payment
  * on the order, adds the paid event and calls the app's `onPaid` hook. It
  * then hands the confirmation email to the `onConfirmationEmail` hook, unless
- * `opts.notify` is false. A second call with the same reference changes
+ * `opts.notify` is false. A second call with the same vendorId changes
  * nothing and sends nothing. A payment whose amount is not the order's total
  * is refused. at is when it was paid, for a seed that writes history, and is
  * `paid.paidAt` when left out.
@@ -359,7 +359,7 @@ export function recordPayment(
   const result = db.tx(() => {
     const locked = lockOrder(orderId);
 
-    if (locked.paidAt && locked.paymentReference === paid.reference) {
+    if (locked.paidAt && locked.vendorId === paid.vendorId) {
       return { order: findOrder(orderId), recorded: false };
     }
 
@@ -385,13 +385,13 @@ export function recordPayment(
         paidAt = ${paidAt},
         paidCents = ${paid.amountCents},
         processorFeeCents = ${paid.feeCents},
-        paymentVendor = ${paid.vendor},
-        paymentReference = ${paid.reference},
+        vendor = ${paid.vendor},
+        vendorId = ${paid.vendorId},
         canceledAt = null
       where id = ${orderId}
     `;
 
-    addEvent(orderId, OrderEventKind.Paid, paidAt, null, `${paid.vendor} ${paid.reference}`);
+    addEvent(orderId, OrderEventKind.Paid, paidAt, null, `${paid.vendor} ${paid.vendorId}`);
 
     const order = findOrder(orderId);
 
@@ -440,21 +440,21 @@ export function beginPayment(orderId: string): { url: string } {
 
 /**
  * Called when the payment vendor sends the shopper back. It asks the app's
- * `confirmPayment` hook about the payment with the reference, and records
+ * `confirmPayment` hook about the payment with the vendor's id, and records
  * the payment when the hook says it was made. It returns the order, paid
  * or not. The hook is given the order, so it can refuse a payment that was
  * made for another one.
  *
  * @server
  */
-export function confirmReturn(token: string, reference: string): Order {
+export function confirmReturn(token: string, vendorId: string): Order {
   const order = findOrderByToken(token);
 
-  if (order.paidAt || reference === "") {
+  if (order.paidAt || vendorId === "") {
     return order;
   }
 
-  const paid = confirmPayment(reference, order);
+  const paid = confirmPayment(vendorId, order);
 
   if (!paid.paid) {
     return order;

@@ -274,8 +274,8 @@ export interface Order extends OrderSummary {
   shippingRateName: string;
   paidCents: number | null;
   processorFeeCents: number | null;
-  paymentVendor: string | null;
-  paymentReference: string | null;
+  vendor: string | null;
+  vendorId: string | null;
   shipping: Address;
   billing: Address | null;
   lines: OrderLine[];
@@ -405,11 +405,11 @@ export interface PaymentOptions {
   notify?: boolean;
 }
 
-/** A payment as the app's payment hooks report it. reference is the payment vendor's id. */
+/** A payment as the app's payment hooks report it. vendorId is the vendor's id of the payment. */
 export interface PaidResult {
   paid: boolean;
-  reference: string;
   vendor: string;
+  vendorId: string;
   amountCents: number;
   feeCents: number;
   paidAt: Date;

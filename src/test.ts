@@ -220,7 +220,7 @@ test("store orders", () => {
       equal(order.paymentStatus, PaymentStatus.Paid);
       equal(order.paidCents, 7664);
       equal(order.processorFeeCents, 252);
-      equal(order.paymentVendor, "test");
+      equal(order.vendor, "test");
       equal(paid, [order.number]);
       equal(kinds(read), [OrderEventKind.Placed, OrderEventKind.Paid, OrderEventKind.EmailSent]);
       equal(sent.length, 1);
@@ -244,7 +244,7 @@ test("store orders", () => {
       assert(!body.includes("<body"), "the body has no body tag");
     });
 
-    test("a second call with the same reference changes nothing and sends nothing", () => {
+    test("a second call with the same payment changes nothing and sends nothing", () => {
       const sent: OrderConfirmationData[] = [];
       let paidCalls = 0;
 
@@ -345,10 +345,10 @@ test("store orders", () => {
       let asked = "";
 
       allowAll({
-        confirmPayment: async (reference, order) => {
-          asked = reference;
+        confirmPayment: async (vendorId, order) => {
+          asked = vendorId;
 
-          return { ...paymentOf(order), reference };
+          return { ...paymentOf(order), vendorId };
         },
       });
 
@@ -357,16 +357,16 @@ test("store orders", () => {
 
       equal(asked, "pay_123");
       equal(paid.paymentStatus, PaymentStatus.Paid);
-      equal(paid.paymentReference, "pay_123");
+      equal(paid.vendorId, "pay_123");
       equal(confirmReturn(order.token, "pay_123").paidCents, order.totalCents);
     });
 
     test("confirmReturn leaves the order unpaid when the hook says so, and refuses a smaller payment", () => {
       allowAll({
-        confirmPayment: (reference, order) => {
-          const amountCents = reference === "short" ? 100 : order.totalCents;
+        confirmPayment: (vendorId, order) => {
+          const amountCents = vendorId === "short" ? 100 : order.totalCents;
 
-          return { ...paymentOf(order), reference, amountCents, paid: reference === "short" };
+          return { ...paymentOf(order), vendorId, amountCents, paid: vendorId === "short" };
         },
       });
 

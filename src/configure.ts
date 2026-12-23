@@ -96,11 +96,11 @@ export interface StoreOrdersHooks {
   startPayment?: (order: Order, urls: PaymentUrls) => { url: string } | Promise<{ url: string }>;
 
   /**
-   * Asks the payment vendor whether the payment with a reference was made.
-   * It is given the order the shopper returned for, so it can refuse a
+   * Asks the payment vendor whether the payment with the vendor's id was
+   * made. It is given the order the shopper returned for, so it can refuse a
    * payment that was made for another one.
    */
-  confirmPayment?: (reference: string, order: Order) => PaidResult | Promise<PaidResult>;
+  confirmPayment?: (vendorId: string, order: Order) => PaidResult | Promise<PaidResult>;
 
   /** Refunds an amount of an order's payment at the payment vendor. */
   refundPayment?: (order: Order, amountCents: number) => RefundResult | Promise<RefundResult>;
@@ -337,23 +337,23 @@ export async function startPaymentAsync(order: Order, urls: PaymentUrls): Promis
 }
 
 /**
- * Asks the app's `confirmPayment` hook whether the payment with a reference
- * was made for the order. Throws when the app passed none.
+ * Asks the app's `confirmPayment` hook whether the payment with the vendor's
+ * id was made for the order. Throws when the app passed none.
  *
  * @server
  * @redirect to=confirmPaymentAsync
  */
-export function confirmPayment(reference: string, order: Order): PaidResult {
+export function confirmPayment(vendorId: string, order: Order): PaidResult {
   throw redirected("confirmPayment");
 }
 
 /** @server */
-export async function confirmPaymentAsync(reference: string, order: Order): Promise<PaidResult> {
+export async function confirmPaymentAsync(vendorId: string, order: Order): Promise<PaidResult> {
   if (!hooks.confirmPayment) {
     throw missing("confirmPayment");
   }
 
-  return await hooks.confirmPayment(reference, order);
+  return await hooks.confirmPayment(vendorId, order);
 }
 
 /**

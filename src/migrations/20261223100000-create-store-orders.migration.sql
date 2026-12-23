@@ -100,12 +100,13 @@ create table if not exists storeOrders.orders (
   shippingCents bigint not null check (shippingCents >= 0),
 
   -- The payment, as the payment vendor reported it. All five are null until
-  -- the order is paid. paymentReference is the vendor's id of the payment.
+  -- the order is paid. vendor names the payment vendor, and vendorId is the
+  -- vendor's id of the payment.
   paidAt timestamptz,
   paidCents bigint check (paidCents >= 0),
   processorFeeCents bigint check (processorFeeCents >= 0),
-  paymentVendor text check (paymentVendor <> ''),
-  paymentReference text check (paymentReference <> ''),
+  vendor text check (vendor <> ''),
+  vendorId text check (vendorId <> ''),
   canceledAt timestamptz,
 
   -- A random value in the link to the confirmation page, so a guest can
@@ -119,8 +120,8 @@ create table if not exists storeOrders.orders (
   constraint ordersPayment check (
     (paidAt is null) = (paidCents is null)
     and (paidAt is null) = (processorFeeCents is null)
-    and (paidAt is null) = (paymentVendor is null)
-    and (paidAt is null) = (paymentReference is null)
+    and (paidAt is null) = (vendor is null)
+    and (paidAt is null) = (vendorId is null)
   ),
 
   -- A paid order is refunded, never canceled.
@@ -128,9 +129,9 @@ create table if not exists storeOrders.orders (
 );
 
 -- A payment at the vendor pays one order.
-create unique index if not exists ordersPaymentReference
-  on storeOrders.orders (paymentVendor, paymentReference)
-  where paymentReference is not null;
+create unique index if not exists ordersVendorId
+  on storeOrders.orders (vendor, vendorId)
+  where vendorId is not null;
 
 create index if not exists ordersPlacedAt on storeOrders.orders (placedAt desc, id desc);
 
@@ -527,8 +528,8 @@ select
   o.shippingCents,
   o.paidCents,
   o.processorFeeCents,
-  o.paymentVendor,
-  o.paymentReference,
+  o.vendor,
+  o.vendorId,
   s.customerName,
   s.units,
   s.subtotalCents,
