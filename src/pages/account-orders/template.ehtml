@@ -2,7 +2,8 @@ import "./style.css";
 import type { AccountOrderRow, AccountOrdersData } from "./index";
 import { ButtonLink } from "@elements/ui/button";
 import { Empty, EmptyContent } from "@elements/ui/empty";
-import { formatDay, formatMoney } from "../../models";
+import { Pagination } from "@elements/ui/pagination";
+import { counted, formatDay, formatMoney, listUrl } from "../../models";
 import { FulfillmentBadge, PaymentBadge } from "../../templates/order-status";
 
 function orderUrl(data: AccountOrdersData, order: AccountOrderRow): string {
@@ -13,20 +14,25 @@ function orderName(order: AccountOrderRow): string {
   return `Order #${order.number}`;
 }
 
-function unitsLabel(units: number): string {
-  return units === 1 ? "1 item" : `${units} items`;
+function pageCount(data: AccountOrdersData): number {
+  return Math.max(Math.ceil(data.total / data.pageSize), 1);
 }
 
 /**
- * The orders of the signed-in customer, newest first. Each row opens the
- * order. data is what load() returns.
+ * The orders of the signed-in customer, newest first, one page at a time.
+ * Each row opens the order. data is what load() returns.
  */
 <AccountOrders (data: AccountOrdersData)>
   <div class="store-orders-account">
-    <h1 class="store-orders-account-heading">Your orders</h1>
+    <header class="store-orders-account-head">
+      <h1 class="store-orders-account-heading">Your orders</h1>
+      <p e:if={data.total > 0} class="store-orders-account-count">
+        {counted(data.total, "order", "orders")}
+      </p>
+    </header>
 
     <Empty
-      e:if={data.orders.length === 0}
+      e:if={data.total === 0}
       variant="outline"
       title="No orders yet"
       description="Your orders show here once you place one."
@@ -42,7 +48,7 @@ function unitsLabel(units: number): string {
           <span class="store-orders-account-main">
             <span class="store-orders-account-number">{orderName(order)}</span>
             <span class="store-orders-account-soft">
-              {formatDay(order.placedAt)} · {unitsLabel(order.units)}
+              {formatDay(order.placedAt)} · {counted(order.units, "item", "items")}
             </span>
           </span>
           <span class="store-orders-account-badges">
@@ -55,5 +61,14 @@ function unitsLabel(units: number): string {
         </a>
       </li>
     </ul>
+
+    <Pagination
+      e:if={pageCount(data) > 1}
+      class="store-orders-account-pages"
+      page={data.page}
+      total={pageCount(data)}
+      href={(page: number) => listUrl(data.accountPath, {}, page)}
+      label="Pages of your orders"
+    />
   </div>
 </AccountOrders>

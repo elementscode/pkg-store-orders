@@ -1,6 +1,6 @@
 import { NotFoundError, Request, Response, test, assert, equal, throws } from "@elements/app";
 import { configure } from "./configure";
-import { Carrier, StoreOrdersAction } from "./models";
+import { Carrier, StoreOrdersAction, lastPage, pageNumber } from "./models";
 import orderLoad from "./pages/order";
 import { Order } from "./pages/order/template";
 import ordersLoad from "./pages/orders";
@@ -46,8 +46,38 @@ test("merchant pages", () => {
     equal(data.filter.fulfillment, "");
     equal(data.filter.fromDay, "2026-12-01");
     equal(data.filter.toDay, "");
-    equal(data.page, 3);
     equal(data.pageSize, 50);
+    equal(pageNumber("3"), 3);
+    equal(pageNumber("0"), 1);
+    equal(pageNumber("-2"), 1);
+    equal(pageNumber("x"), 1);
+    equal(pageNumber(undefined), 1);
+  });
+
+  test("a page past the last one shows the last page of the orders", () => {
+    allowAll();
+
+    const email = makeEmail();
+    const order = makeOrder(makePlace(), email);
+    const data = ordersLoad(request({}, { q: email, page: "7" }), RESPONSE);
+
+    equal(data.page, 1);
+    equal(data.list.total, 1);
+    equal(data.list.orders.map((each) => each.number), [order.number]);
+    equal(lastPage(101, 50), 3);
+    equal(lastPage(0, 50), 1);
+  });
+
+  test("the orders page says when no order matches, and links to the list with no filter", () => {
+    configure({ path: "/admin/orders" }, { authorize: () => true });
+
+    const data = ordersLoad(request({}, { q: `nobody.${crypto.randomUUID()}@test.dev` }), RESPONSE);
+    const page = new Orders({ data }).toHtml();
+
+    equal(data.list.total, 0);
+    assert(page.includes("No orders match"), "the page says nothing matches");
+    assert(page.includes("Clear the filters"), "the page offers to clear the filters");
+    assert(page.includes("action='/admin/orders'"), "the filters are sent to the list's path");
   });
 
   test("the order page shows the lines, the totals, the shipment, the refund and the timeline", () => {

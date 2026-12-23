@@ -677,6 +677,47 @@ export function addressLines(address: Address): string[] {
 
   return lines.filter((line) => line !== "");
 }
+
+/**
+ * The address of one page of a list: the path, each filter that is set, and
+ * the page number when it is not the first. A filter with an empty value is
+ * left out, so the first page of an unfiltered list is the path alone.
+ */
+export function listUrl(path: string, filters: Record<string, string>, page: number = 1): string {
+  const params = new URLSearchParams();
+
+  for (const [name, value] of Object.entries(filters)) {
+    if (value !== "") {
+      params.set(name, value);
+    }
+  }
+
+  if (page > 1) {
+    params.set("page", String(page));
+  }
+
+  const query = params.toString();
+
+  return query === "" ? path : `${path}?${query}`;
+}
+
+/** The page a query string asks for: a whole number, 1 or more. Anything else is 1. */
+export function pageNumber(value: unknown): number {
+  const given = typeof value === "string" ? Math.trunc(Number(value)) : 1;
+
+  return Number.isSafeInteger(given) && given >= 1 ? given : 1;
+}
+
+/** The number of the last page of a list of total rows, at least 1. */
+export function lastPage(total: number, pageSize: number): number {
+  return Math.max(Math.ceil(total / pageSize), 1);
+}
+
+/** A count with its noun, "1 order" or "8,928 orders". */
+export function counted(count: number, one: string, many: string): string {
+  return count === 1 ? `1 ${one}` : `${count.toLocaleString("en-US")} ${many}`;
+}
+
 /**
  * What refunding units of an order's lines comes to: their amounts plus
  * the tax that was charged on them.

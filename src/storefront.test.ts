@@ -14,7 +14,7 @@ import { Carrier, OrderLineInput, PaymentStatus } from "./models";
 import { findOrder, findOrderByToken, listOrders } from "./orders";
 import accountOrderLoad from "./pages/account-order";
 import { AccountOrder } from "./pages/account-order/template";
-import accountOrdersLoad from "./pages/account-orders";
+import accountOrdersLoad, { ACCOUNT_ORDERS_PAGE_SIZE } from "./pages/account-orders";
 import { AccountOrders } from "./pages/account-orders/template";
 import checkoutLoad from "./pages/checkout";
 import { Checkout } from "./pages/checkout/template";
@@ -313,6 +313,68 @@ test("storefront", () => {
     assert(onePage.includes("Serving Bowl"), "the page lists the lines");
     assert(onePage.includes("href='/account/orders'"), "the page links back to the list");
     assert(other instanceof NotFoundError, `got ${other}`);
+  });
+
+  test("the account orders page reads one page of a customer's orders and counts them all", () => {
+    const place = makePlace();
+    const userId = crypto.randomUUID();
+    const email = makeEmail();
+    const extra = 2;
+
+    shop([], { currentUserId: () => userId });
+
+    const before = accountOrdersLoad(request({}), RESPONSE);
+
+    for (let day = 1; day <= ACCOUNT_ORDERS_PAGE_SIZE + extra; day++) {
+      placeOrder({
+        userId,
+        email,
+        shipping: addressIn(place),
+        shippingRateId: place.standard.id,
+        lines: twoLines(),
+        at: new Date(Date.UTC(2026, 2, day, 12)),
+      });
+    }
+
+    const first = accountOrdersLoad(request({}), RESPONSE);
+    const second = accountOrdersLoad(request({}, { page: "2" }), RESPONSE);
+    const firstPage = new AccountOrders({ data: first }).toHtml();
+    const numbers = [...first.orders, ...second.orders].map((order) => order.number);
+
+    equal(first.total - before.total, ACCOUNT_ORDERS_PAGE_SIZE + extra);
+    equal(first.orders.length - before.orders.length, ACCOUNT_ORDERS_PAGE_SIZE);
+    equal(second.orders.length, extra);
+    equal(second.page, 2);
+    equal(new Set(numbers).size, ACCOUNT_ORDERS_PAGE_SIZE + extra);
+    assert(first.orders[0].placedAt > second.orders[0].placedAt, "the newest orders are first");
+    assert(firstPage.includes("href='/account/orders?page=2'"), "the page links to the next one");
+  });
+
+  test("the checkout page starts with the address of the customer's latest order", () => {
+    const place = makePlace();
+    const userId = crypto.randomUUID();
+    const email = makeEmail();
+
+    shop(twoLines(), { currentUserId: () => userId, currentUserEmail: () => email });
+
+    const before = checkoutLoad(request({}), RESPONSE);
+
+    for (const line1 of ["1 First Street", "2 Second Street"]) {
+      placeOrder({
+        userId,
+        email,
+        shipping: { ...addressIn(place), line1 },
+        shippingRateId: place.standard.id,
+        lines: twoLines(),
+        at: new Date(line1.startsWith("1") ? "2026-03-01T12:00:00Z" : "2026-03-02T12:00:00Z"),
+      });
+    }
+
+    const after = checkoutLoad(request({}), RESPONSE);
+
+    equal(before.form.line1, "");
+    equal(after.form.line1, "2 Second Street");
+    equal(after.form.country, place.country);
   });
 
   test("the account pages refuse when nobody is signed in", () => {

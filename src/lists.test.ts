@@ -1,5 +1,5 @@
 import { ValidationError, test, assert, equal, throws } from "@elements/app";
-import { Carrier, FulfillmentStatus, PaymentStatus } from "./models";
+import { Carrier, FulfillmentStatus, PaymentStatus, listUrl } from "./models";
 import { customers, lineFacts, listOrders, orderFacts, ordersOfUser } from "./orders";
 import {
   listShippingRates,
@@ -101,6 +101,36 @@ test("lists", () => {
     equal(found.customers[0].spentCents, 7664 + 7000);
     equal(found.customers[0].firstOrderAt.getTime(), first.placedAt.getTime());
     equal(customers({ query: "nobody by this name" }).total, 0);
+  });
+
+  test("customers reads one page of a search in an order no two share, and counts them", () => {
+    allowAll();
+
+    const place = makePlace();
+    const tag = crypto.randomUUID().slice(0, 8);
+    const emails = ["c", "a", "b"].map((name) => `${name}.${tag}@test.dev`);
+    const before = customers({ query: tag });
+
+    // Nobody has paid, so the three spent the same and the email decides.
+    for (const email of emails) {
+      makeOrder(place, email);
+    }
+
+    const first = customers({ query: tag, limit: 2 });
+    const second = customers({ query: tag, limit: 2, offset: 2 });
+    const listed = [...first.customers, ...second.customers].map((each) => each.email);
+
+    equal(first.total - before.total, 3);
+    equal(second.total, first.total);
+    equal(first.customers.length, 2);
+    equal(listed, [...emails].sort());
+  });
+
+  test("listUrl leaves out an empty filter and the first page's number", () => {
+    equal(listUrl("/orders", { q: "", payment: "" }), "/orders");
+    equal(listUrl("/orders", { q: "ada m", payment: "paid" }), "/orders?q=ada+m&payment=paid");
+    equal(listUrl("/orders", { q: "", payment: "paid" }, 3), "/orders?payment=paid&page=3");
+    equal(listUrl("/orders", {}, 2), "/orders?page=2");
   });
 
   test("orderFacts and lineFacts are plain rows of the days asked for", () => {

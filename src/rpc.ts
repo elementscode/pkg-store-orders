@@ -8,13 +8,9 @@ import {
 } from "./configure";
 import {
   Address,
-  CustomerFilter,
-  CustomerList,
   FulfillInput,
   Order,
-  OrderFilter,
   OrderLineInput,
-  OrderList,
   Quote,
   RefundInput,
   ShippingRate,
@@ -23,7 +19,7 @@ import {
   TaxRate,
   TaxRateInput,
 } from "./models";
-import { customers, findOrder, listOrders } from "./orders";
+import { findOrder } from "./orders";
 import {
   listShippingRates,
   listTaxRates,
@@ -34,28 +30,6 @@ import {
   saveTaxRate,
 } from "./rates";
 import { beginPayment, cancelOrder, fulfill, placeOrder, refund } from "./services";
-
-/**
- * One page of the orders a filter matches, for the orders page.
- *
- * @rpc
- */
-export function searchOrders(filter: OrderFilter): OrderList {
-  authorize(StoreOrdersAction.Read);
-
-  return listOrders(filter);
-}
-
-/**
- * One page of customers, for the customers page.
- *
- * @rpc
- */
-export function searchCustomers(filter: CustomerFilter): CustomerList {
-  authorize(StoreOrdersAction.Read);
-
-  return customers(filter);
-}
 
 /**
  * Records a shipment of an order and returns the order as it now is.

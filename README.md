@@ -57,7 +57,8 @@ app's own functions.
 
 All tables are in the Postgres schema `storeOrders`. One migration creates
 them, and every statement in it can run twice. Money is an integer number of cents
-in `bigint`.
+in `bigint`. Every table has `id`, `createdAt`, `updatedAt` and a
+`<table>TouchUpdatedAt` trigger, which the lists below leave out.
 
 | Table | Columns |
 |---|---|
@@ -167,7 +168,7 @@ pages do.
 | `findOrderByNumber(number: number): Order` | The order with a number. |
 | `findOrderByToken(token: string): Order` | The order with a confirmation token. |
 | `listOrders(filter?: OrderFilter): OrderList` | One page of orders, newest first, as `{ orders, total }`. |
-| `ordersOfUser(userId: string): OrderSummary[]` | Every order of a user, newest first. |
+| `ordersOfUser(userId: string): OrderSummary[]` | Every order of a user, newest first, with no limit. A page that lists them calls `listOrders({ userId, limit, offset })`, as `account-orders` does. |
 | `customers(filter?: CustomerFilter): CustomerList` | One row for each email address, as `{ customers, total }`. |
 | `orderFacts(fromDay: string, toDay: string): OrderFact[]` | A plain row for each order placed or paid in the days given. |
 | `lineFacts(fromDay: string, toDay: string): LineFact[]` | A plain row for each line of an order paid in the days given. |
@@ -183,6 +184,10 @@ pages do.
 | `shippingEmail(order, fulfillment, options): OrderEmail` | The shipping email of a shipment. |
 | `customerOrderOf(order: Order): CustomerOrder` | The fields of an order its customer sees. |
 | `refundAmountOf(order: Order, lines: LineQuantity[]): number` | The amounts of the lines plus their tax. |
+| `listUrl(path: string, filters: Record<string, string>, page?: number): string` | The address of one page of a list, with each filter that is set. |
+| `counted(count: number, one: string, many: string): string` | A count with its noun, "1 order" or "8,928 orders". |
+| `pageNumber(value: unknown): number` | The page a query string asks for, 1 or more. |
+| `lastPage(total: number, pageSize: number): number` | The number of a list's last page, at least 1. |
 
 An order's tax is the rate of its country plus the rate of its region, each
 as its own tax line. A rate is charged on the lines and, when
@@ -195,7 +200,7 @@ order.
 |---|---|
 | `Shop` | The `checkout`, `checkout-return` and `confirmation` pages, `checkoutQuote`, `checkoutPlace`. A signed-out shopper checks out when the app's hook returns `true` for it. |
 | `ReadOwn` | The `account-orders` and `account-order` pages. |
-| `Read` | The `orders`, `order` and `customers` pages, `searchOrders`, `searchCustomers`. |
+| `Read` | The `orders`, `order` and `customers` pages. |
 | `Fulfill` | `fulfillOrder`, and the Fulfill button of the `order` page. |
 | `Refund` | `refundOrder`, and the Refund button of the `order` page. |
 | `ManageSettings` | The `shipping-rates` and `tax-rates` pages, `updateShippingRate`, `deleteShippingRate`, `updateTaxRate`, `deleteTaxRate`. |
@@ -211,17 +216,27 @@ attribute, `data`.
 |---|---|---|---|---|---|
 | `orders` | `<Orders>` | `OrdersData` | `/orders` | query `q`, `payment`, `fulfillment`, `from`, `to`, `page` | Orders, `inbox` |
 | `order` | `<Order>` | `OrderData` | `/orders/:number` | `params.number` | |
-| `customers` | `<Customers>` | `CustomersData` | `/orders/customers` | query `q`, `page` | Customers, `user` |
+| `customers` | `<Customers>` | `CustomersData` | `/orders/customers` | query `q`, `page`, and the request's path | Customers, `user` |
 | `shipping-rates` | `<ShippingRates>` | `ShippingRatesData` | `/settings/shipping` | | Shipping, `globe` |
 | `tax-rates` | `<TaxRates>` | `TaxRatesData` | `/settings/taxes` | | Taxes, `hash` |
 | `checkout` | `<Checkout>` | `CheckoutData` | `/checkout` | query `canceled`, the `cartLines`, `cartToken`, `currentUserId` and `currentUserEmail` hooks | |
 | `checkout-return` | `<CheckoutReturn>` | `CheckoutReturnData` | `/checkout/return` | query `order` and `reference` (or `session_id`, `payment_intent`, `payment`, `ref`, `id`) | |
 | `confirmation` | `<Confirmation>` | `ConfirmationData` | `/order/:token` | `params.token` | |
-| `account-orders` | `<AccountOrders>` | `AccountOrdersData` | `/account/orders` | the `currentUserId` hook | Orders, `list` |
+| `account-orders` | `<AccountOrders>` | `AccountOrdersData` | `/account/orders` | query `page`, the `currentUserId` hook | Orders, `list` |
 | `account-order` | `<AccountOrder>` | `AccountOrderData` | `/account/orders/:number` | `params.number`, the `currentUserId` hook | |
 
 Route `/orders/customers` before `/orders/:number`. Each icon is a name
 `<Icon>` of `@elements/ui` has.
+
+The three lists that grow with the store, `orders`, `customers` and
+`account-orders`, read one page of rows and a count from the database. The
+page number and every filter are in the address (`?q=`, `?payment=`,
+`?fulfillment=`, `?from=`, `?to=`, `?page=`), so a filtered page can be
+reloaded, linked and reached with the back button. `orders` shows 50 rows a
+page, `customers` 50 and `account-orders` 20. A page number past the last
+page shows the last page. The `customers` page may be
+routed at any path: its search and its page links use the path of the
+request.
 
 `checkout-return` redirects to the confirmation page after it records the
 payment. `account-order` answers not found for an order of another user.

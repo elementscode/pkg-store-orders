@@ -1,6 +1,7 @@
 import { ForbiddenError, Request, Response, test, assert, equal, throws } from "@elements/app";
 import { allows, authorize, configure } from "./configure";
 import { Carrier, StoreOrdersAction } from "./models";
+import { listOrders } from "./orders";
 import accountOrderLoad from "./pages/account-order";
 import accountOrdersLoad from "./pages/account-orders";
 import checkoutLoad from "./pages/checkout";
@@ -21,8 +22,6 @@ import {
   deleteTaxRate,
   fulfillOrder,
   refundOrder,
-  searchCustomers,
-  searchOrders,
   updateShippingRate,
   updateTaxRate,
 } from "./rpc";
@@ -77,8 +76,6 @@ const GUARDED: Record<StoreOrdersAction, Record<string, () => unknown>> = {
     "orders load": () => ordersLoad(REQUEST, RESPONSE),
     "order load": () => orderLoad(REQUEST, RESPONSE),
     "customers load": () => customersLoad(REQUEST, RESPONSE),
-    searchOrders: () => searchOrders({}),
-    searchCustomers: () => searchCustomers({}),
   },
 
   [StoreOrdersAction.Fulfill]: {
@@ -209,9 +206,17 @@ test("authorize, settings and customers", () => {
     recordPayment(order.id, paymentOf(order), undefined, { notify: false });
     makeOrder(place, email);
 
-    const data = customersLoad({ params: {}, query: { q: email } } as unknown as Request, RESPONSE);
+    const request = {
+      params: {},
+      query: { q: email },
+      parsedUrl: new URL("https://store.test/admin/people"),
+    } as unknown as Request;
+
+    const data = customersLoad(request, RESPONSE);
     const page = new Customers({ data }).toHtml();
 
+    equal(data.url, "/admin/people");
+    assert(page.includes("action='/admin/people'"), "the search is sent to the page's own path");
     equal(data.list.total, 1);
     equal(data.list.customers[0].orders, 2);
     assert(page.includes("Ada Moss"), "the customer is named");
@@ -277,6 +282,6 @@ test("authorize, settings and customers", () => {
     configure({}, { authorize: () => true });
 
     assert(error instanceof ForbiddenError, `got ${error}`);
-    equal(searchOrders({ email }).total, 0);
+    equal(listOrders({ email }).total, 0);
   });
 });

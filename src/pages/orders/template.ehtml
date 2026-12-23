@@ -1,23 +1,23 @@
 import "./style.css";
 import type { OrdersData, OrdersFilter } from "./index";
-import { Button } from "@elements/ui/button";
-import { Empty } from "@elements/ui/empty";
+import { Button, ButtonLink } from "@elements/ui/button";
 import { Input } from "@elements/ui/input";
 import { NativeSelect } from "@elements/ui/native-select";
-import { Pagination } from "@elements/ui/pagination";
+import { PageHeader } from "@elements/ui/page-header";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { TableFrame } from "@elements/ui/table-frame";
+import { ToolbarForm } from "@elements/ui/toolbar";
 import {
   FULFILLMENT_STATUSES,
-  FulfillmentStatus,
   OrderSummary,
   PAYMENT_STATUSES,
-  PaymentStatus,
+  counted,
   formatDay,
   formatMoney,
   fulfillmentName,
+  listUrl,
   paymentName,
 } from "../../models";
-import { searchOrders } from "../../rpc";
 import { FulfillmentBadge, PaymentBadge } from "../../templates/order-status";
 
 const PAYMENT_OPTIONS = [
@@ -32,229 +32,163 @@ const FULFILLMENT_OPTIONS = [
   }),
 ];
 
-/* What the page keeps while it is open. */
-interface OrdersState {
-  loading: boolean;
-  error: string;
-}
-
-function pageCount(data: OrdersData): number {
-  return Math.max(Math.ceil(data.list.total / data.pageSize), 1);
-}
-
-function countLabel(total: number): string {
-  if (total === 1) {
-    return "1 order";
-  }
-
-  return `${total.toLocaleString("en-US")} orders`;
-}
-
 function hasFilter(filter: OrdersFilter): boolean {
   return Object.values(filter).some((value) => value !== "");
 }
 
-/* The address of the page with its filters, so a reload or a shared link
-   shows the same orders. */
-function urlOf(data: OrdersData): string {
-  const params = new URLSearchParams();
+/* The address of a page of the list with its filters, so a reload, the back
+   button and a shared link show the same orders. */
+function pageUrl(data: OrdersData, page: number): string {
   const filter = data.filter;
 
-  if (filter.query !== "") {
-    params.set("q", filter.query);
-  }
-
-  if (filter.payment !== "") {
-    params.set("payment", filter.payment);
-  }
-
-  if (filter.fulfillment !== "") {
-    params.set("fulfillment", filter.fulfillment);
-  }
-
-  if (filter.fromDay !== "") {
-    params.set("from", filter.fromDay);
-  }
-
-  if (filter.toDay !== "") {
-    params.set("to", filter.toDay);
-  }
-
-  if (data.page > 1) {
-    params.set("page", String(data.page));
-  }
-
-  const query = params.toString();
-
-  return query === "" ? data.path : `${data.path}?${query}`;
+  return listUrl(
+    data.path,
+    {
+      q: filter.query,
+      payment: filter.payment,
+      fulfillment: filter.fulfillment,
+      from: filter.fromDay,
+      to: filter.toDay,
+    },
+    page,
+  );
 }
 
-/* Reads one page of the orders the filters match from the server. */
-function show(data: OrdersData, state: OrdersState, page: number): void {
-  const filter = data.filter;
-
-  state.loading = true;
-  state.error = "";
-
-  try {
-    data.list = searchOrders({
-      query: filter.query,
-      payment: (filter.payment || undefined) as PaymentStatus | undefined,
-      fulfillment: (filter.fulfillment || undefined) as FulfillmentStatus | undefined,
-      fromDay: filter.fromDay || undefined,
-      toDay: filter.toDay || undefined,
-      limit: data.pageSize,
-      offset: (page - 1) * data.pageSize,
-    });
-
-    data.page = page;
-    history.replaceState(null, "", urlOf(data));
-  } catch (e) {
-    state.error = (e as Error).message;
-  }
-
-  state.loading = false;
-}
-
-function clear(data: OrdersData, state: OrdersState): void {
-  data.filter.query = "";
-  data.filter.payment = "";
-  data.filter.fulfillment = "";
-  data.filter.fromDay = "";
-  data.filter.toDay = "";
-
-  show(data, state, 1);
+/* A status or a day that changes asks for the list again, as Enter does in
+   the search field. */
+function submitFilters(e: Event): void {
+  (e.target as HTMLSelectElement).form?.requestSubmit();
 }
 
 function orderUrl(data: OrdersData, order: OrderSummary): string {
   return `${data.path}/${order.number}`;
 }
 
-function unitsLabel(units: number): string {
-  return units === 1 ? "1 item" : `${units} items`;
-}
-
 /**
  * The orders of the store, newest first, one page at a time: search by
  * order number, email or name, and filter by payment status, fulfillment
- * status and the day an order was placed. Each page is read from the
- * server. data is what load() returns.
+ * status and the day an order was placed. The filters and the page are in
+ * the address, and the server reads each page. data is what load() returns.
  */
-<Orders (
-  data: OrdersData,
-  private state: OrdersState = { loading: false, error: "" },
-)>
+<Orders (data: OrdersData)>
   <div class="store-orders-list stack is-lg">
-    <header class="stack is-xs">
-      <p class="eyebrow">Sales</p>
-      <h1>Orders</h1>
-      <p class="lede">{countLabel(data.list.total)}</p>
-    </header>
-
-    <form class="store-orders-list-filters" onsubmit={() => show(data, state, 1)}>
-      <Input
-        type="search"
-        name="q"
-        class="store-orders-list-search"
-        value={data.filter.query}
-        placeholder="Order number, email or name"
-        aria-label="Search orders"
-      />
-
-      <NativeSelect
-        name="payment"
-        value={data.filter.payment}
-        options={PAYMENT_OPTIONS}
-        aria-label="Payment status"
-        onchange={() => show(data, state, 1)}
-      />
-
-      <NativeSelect
-        name="fulfillment"
-        value={data.filter.fulfillment}
-        options={FULFILLMENT_OPTIONS}
-        aria-label="Fulfillment status"
-        onchange={() => show(data, state, 1)}
-      />
-
-      <Input
-        type="date"
-        name="from"
-        value={data.filter.fromDay}
-        aria-label="Placed from"
-        onchange={() => show(data, state, 1)}
-      />
-
-      <Input
-        type="date"
-        name="to"
-        value={data.filter.toDay}
-        aria-label="Placed to"
-        onchange={() => show(data, state, 1)}
-      />
-
-      <Button type="submit" variant="primary" loading={state.loading}>Search</Button>
-
-      <Button
-        type="button"
-        variant="ghost"
-        disabled={!hasFilter(data.filter)}
-        onclick={() => clear(data, state)}
-      >
-        Clear
-      </Button>
-    </form>
-
-    <p e:if={state.error !== ""} class="error" role="alert">{state.error}</p>
-
-    <Table label="Orders" class={state.loading ? "store-orders-list-loading" : ""}>
-      <table>
-        <thead>
-          <tr>
-            <TableHead>Order</TableHead>
-            <TableHead>Placed</TableHead>
-            <TableHead>Customer</TableHead>
-            <TableHead>Payment</TableHead>
-            <TableHead>Fulfillment</TableHead>
-            <TableHead align="end">Items</TableHead>
-            <TableHead align="end">Total</TableHead>
-          </tr>
-        </thead>
-        <tbody>
-          <tr e:for={order of data.list.orders}>
-            <TableCell>
-              <a class="link-action" href={orderUrl(data, order)}>#{order.number}</a>
-            </TableCell>
-            <TableCell>{formatDay(order.placedAt)}</TableCell>
-            <TableCell>
-              <span class="store-orders-list-name">{order.customerName}</span>
-              <span class="store-orders-list-email">{order.email}</span>
-            </TableCell>
-            <TableCell>
-              <PaymentBadge status={order.paymentStatus} canceled={order.canceledAt !== null} />
-            </TableCell>
-            <TableCell>
-              <FulfillmentBadge status={order.fulfillmentStatus} />
-            </TableCell>
-            <TableCell align="end">{unitsLabel(order.units)}</TableCell>
-            <TableCell align="end">{formatMoney(order.totalCents, order.currency)}</TableCell>
-          </tr>
-        </tbody>
-      </table>
-    </Table>
-
-    <Empty
-      e:if={data.list.total === 0}
-      variant="outline"
-      title="No orders match"
-      description="Change the search or the filters to see more orders."
+    <PageHeader
+      label="Sales"
+      title="Orders"
+      description="Every order of the store, newest first."
     />
 
-    <Pagination
+    <TableFrame
       page={data.page}
-      total={pageCount(data)}
-      label="Pages of orders"
-      onPageChange={(page) => show(data, state, page)}
-    />
+      pageSize={data.pageSize}
+      total={data.list.total}
+      href={(page: number) => pageUrl(data, page)}
+      filtered={hasFilter(data.filter)}
+      paginationLabel="Pages of orders"
+      emptyTitle="No orders yet"
+      emptyDescription="An order shows here when a customer places one."
+      filteredTitle="No orders match"
+      filteredDescription="Change the search, the statuses or the days."
+    >
+      <ToolbarForm
+        slot="toolbar"
+        action={data.path}
+        label="Filter orders"
+        summary={counted(data.list.total, "order", "orders")}
+      >
+        <Input
+          slot="search"
+          type="search"
+          name="q"
+          value={data.filter.query}
+          placeholder="Order number, email or name"
+          aria-label="Search orders"
+        />
+
+        <NativeSelect
+          name="payment"
+          value={data.filter.payment}
+          options={PAYMENT_OPTIONS}
+          aria-label="Payment status"
+          onchange={submitFilters}
+        />
+
+        <NativeSelect
+          name="fulfillment"
+          value={data.filter.fulfillment}
+          options={FULFILLMENT_OPTIONS}
+          aria-label="Fulfillment status"
+          onchange={submitFilters}
+        />
+
+        <Input
+          type="date"
+          name="from"
+          class="store-orders-list-day"
+          value={data.filter.fromDay}
+          aria-label="Placed on or after"
+          onchange={submitFilters}
+        />
+
+        <Input
+          type="date"
+          name="to"
+          class="store-orders-list-day"
+          value={data.filter.toDay}
+          aria-label="Placed on or before"
+          onchange={submitFilters}
+        />
+
+        <ButtonLink
+          slot="actions"
+          variant="ghost"
+          href={data.path}
+          disabled={!hasFilter(data.filter)}
+        >
+          Clear
+        </ButtonLink>
+        <Button slot="actions" type="submit" variant="primary">Filter</Button>
+      </ToolbarForm>
+
+      <Table label="Orders">
+        <table>
+          <thead>
+            <tr>
+              <TableHead>Order</TableHead>
+              <TableHead>Placed</TableHead>
+              <TableHead>Customer</TableHead>
+              <TableHead>Payment</TableHead>
+              <TableHead>Fulfillment</TableHead>
+              <TableHead align="end">Items</TableHead>
+              <TableHead align="end">Total</TableHead>
+            </tr>
+          </thead>
+          <tbody>
+            <tr e:for={order of data.list.orders}>
+              <TableCell>
+                <a class="link-action" href={orderUrl(data, order)}>#{order.number}</a>
+              </TableCell>
+              <TableCell>{formatDay(order.placedAt)}</TableCell>
+              <TableCell>
+                <span class="store-orders-list-name">{order.customerName}</span>
+                <span class="store-orders-list-email">{order.email}</span>
+              </TableCell>
+              <TableCell>
+                <PaymentBadge status={order.paymentStatus} canceled={order.canceledAt !== null} />
+              </TableCell>
+              <TableCell>
+                <FulfillmentBadge status={order.fulfillmentStatus} />
+              </TableCell>
+              <TableCell align="end">{counted(order.units, "item", "items")}</TableCell>
+              <TableCell align="end">{formatMoney(order.totalCents, order.currency)}</TableCell>
+            </tr>
+          </tbody>
+        </table>
+      </Table>
+
+      <ButtonLink e:if={hasFilter(data.filter)} slot="empty" href={data.path}>
+        Clear the filters
+      </ButtonLink>
+    </TableFrame>
   </div>
 </Orders>

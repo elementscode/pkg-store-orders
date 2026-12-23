@@ -1,6 +1,13 @@
 import { Request, Response } from "@elements/app";
 import { authorize, storeOrdersOptions } from "../../configure";
-import { FulfillmentStatus, OrderList, PaymentStatus, StoreOrdersAction } from "../../models";
+import {
+  FulfillmentStatus,
+  OrderList,
+  PaymentStatus,
+  StoreOrdersAction,
+  lastPage,
+  pageNumber,
+} from "../../models";
 import { isFulfillmentStatus, isPaymentStatus, listOrders } from "../../orders";
 
 /** How many orders one page of the list shows. */
@@ -45,6 +52,19 @@ export function fulfillmentOf(value: string): FulfillmentStatus | undefined {
   return isFulfillmentStatus(value) ? value : undefined;
 }
 
+/* One page of the orders the filters match, and how many match in all. */
+function readPage(filter: OrdersFilter, page: number): OrderList {
+  return listOrders({
+    query: filter.query,
+    payment: paymentOf(filter.payment),
+    fulfillment: fulfillmentOf(filter.fulfillment),
+    fromDay: filter.fromDay || undefined,
+    toDay: filter.toDay || undefined,
+    limit: ORDERS_PAGE_SIZE,
+    offset: (page - 1) * ORDERS_PAGE_SIZE,
+  });
+}
+
 /**
  * Loads the orders page: one page of orders, newest first. It reads the
  * query string: q (an order number, an email or a name), payment and
@@ -68,17 +88,14 @@ export default function load(req: Request, res: Response): OrdersData {
     toDay: day(req.query.to),
   };
 
-  const page = Math.max(Math.trunc(Number(text(req.query.page)) || 1), 1);
+  let page = pageNumber(req.query.page);
+  let list = readPage(filter, page);
 
-  const list = listOrders({
-    query: filter.query,
-    payment: paymentOf(filter.payment),
-    fulfillment: fulfillmentOf(filter.fulfillment),
-    fromDay: filter.fromDay || undefined,
-    toDay: filter.toDay || undefined,
-    limit: ORDERS_PAGE_SIZE,
-    offset: (page - 1) * ORDERS_PAGE_SIZE,
-  });
+  // A page past the last one, as an old link can ask for, shows the last.
+  if (list.orders.length === 0 && list.total > 0) {
+    page = lastPage(list.total, ORDERS_PAGE_SIZE);
+    list = readPage(filter, page);
+  }
 
   return {
     title: "Orders",

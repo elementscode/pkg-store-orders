@@ -1,28 +1,10 @@
 @layer templates {
-  /* The search and the filters on one line that wraps on a narrow screen. */
-  .store-orders-list-filters {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
-  .store-orders-list-search {
-    flex: 1 1 16rem;
-    min-width: 12rem;
-  }
-
-  /* A date takes the width of a date, so the two sit on the search's line. */
-  .store-orders-list-filters input[type="date"] {
-    flex: 0 0 10.5rem;
+  /* A day filter is as wide as a date, so both sit on the filters' line. */
+  .store-orders-list-day {
     width: 10.5rem;
   }
 
-  /* The rows stay in place while the next page is read. */
-  .store-orders-list-loading {
-    opacity: 0.6;
-  }
-
+  /* The customer's name over the email address, in one cell. */
   .store-orders-list-name,
   .store-orders-list-email {
     display: block;

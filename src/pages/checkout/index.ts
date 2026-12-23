@@ -15,7 +15,7 @@ import {
   Quote,
   StoreOrdersAction,
 } from "../../models";
-import { findOrder, findOrderByToken, ordersOfUser } from "../../orders";
+import { findOrder, findOrderByToken, listOrders } from "../../orders";
 import { listShippingRates, quote } from "../../rates";
 import { cancelOrder } from "../../services";
 
@@ -91,7 +91,7 @@ function lastAddress(userId: string | null): Address | null {
     return null;
   }
 
-  const latest = ordersOfUser(userId)[0];
+  const latest = listOrders({ userId, limit: 1 }).orders[0];
 
   return latest ? findOrder(latest.id).shipping : null;
 }

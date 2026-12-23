@@ -1,10 +1,5 @@
 @layer templates {
-  .store-orders-customers-search {
-    display: flex;
-    gap: var(--space-3);
-    max-width: 32rem;
-  }
-
+  /* The customer's name over the email address, in one cell. */
   .store-orders-customers-name,
   .store-orders-customers-email {
     display: block;
