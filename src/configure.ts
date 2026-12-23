@@ -197,7 +197,7 @@ export function authorize(action: StoreOrdersAction): void {
   const answer: unknown = settle(hooks.authorize(action));
 
   if (answer !== true) {
-    throw new ForbiddenError("You do not have access to this.");
+    throw new ForbiddenError();
   }
 }
 

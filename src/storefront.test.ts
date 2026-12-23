@@ -1,5 +1,5 @@
 import {
-  ForbiddenError,
+  AuthError,
   NotFoundError,
   Request,
   Response,
@@ -321,8 +321,8 @@ test("storefront", () => {
     const list = throws(() => accountOrdersLoad(request({}), RESPONSE));
     const one = throws(() => accountOrderLoad(request({ number: "1001" }), RESPONSE));
 
-    assert(list instanceof ForbiddenError, `got ${list}`);
-    assert(one instanceof ForbiddenError, `got ${one}`);
+    assert(list instanceof AuthError, `got ${list}`);
+    assert(one instanceof AuthError, `got ${one}`);
   });
 
   test("a customer with no orders sees a link to the shop", () => {

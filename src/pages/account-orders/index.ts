@@ -1,4 +1,4 @@
-import { ForbiddenError, Request, Response } from "@elements/app";
+import { AuthError, Request, Response } from "@elements/app";
 import { authorize, currentUserId, storeOrdersOptions } from "../../configure";
 import { OrderSummary, StoreOrdersAction } from "../../models";
 import { ordersOfUser } from "../../orders";
@@ -27,12 +27,12 @@ export interface AccountOrdersData {
   shopUrl: string;
 }
 
-/** The id of the signed-in user, or a refusal when nobody is signed in. */
+/** The id of the signed-in user. Throws an AuthError when nobody is signed in. */
 export function signedInUserId(): string {
   const userId = currentUserId();
 
   if (userId === null) {
-    throw new ForbiddenError("Sign in to see your orders.");
+    throw new AuthError();
   }
 
   return userId;
