@@ -171,13 +171,4 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
-
-  /* The totals keep their place and dim while they are priced again. */
-  .store-orders-checkout-totals {
-    transition: opacity 150ms ease;
-  }
-
-  .store-orders-checkout-totals.is-quoting {
-    opacity: 0.5;
-  }
 }

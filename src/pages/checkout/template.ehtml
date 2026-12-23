@@ -27,7 +27,6 @@ import { OrderTotals } from "../../templates/order-totals";
    draft is on its way, and unsaved is true when a field changed since the
    last save was sent. */
 interface CheckoutState {
-  quoting: boolean;
   placing: boolean;
   error: string;
   saving: boolean;
@@ -72,11 +71,10 @@ function shippingName(data: CheckoutData): string {
   return chosen ? chosen.name : "";
 }
 
-/* Prices the cart again for the address and the shipping method in the form. */
+/* Prices the cart again for the address and the shipping method in the form.
+   The totals stay as they are until the new ones replace them. */
 function requote(data: CheckoutData, state: CheckoutState): void {
   const form = data.form;
-
-  state.quoting = true;
 
   try {
     const summary = checkoutQuote(
@@ -93,8 +91,6 @@ function requote(data: CheckoutData, state: CheckoutState): void {
   } catch (e) {
     state.error = (e as Error).message;
   }
-
-  state.quoting = false;
 }
 
 /* Saves the form as it is now as the cart's draft, so a reload finds what
@@ -199,7 +195,6 @@ function place(data: CheckoutData, state: CheckoutState): void {
 <Checkout (
   data: CheckoutData,
   private state: CheckoutState = {
-    quoting: false,
     placing: false,
     error: "",
     saving: false,
@@ -381,7 +376,7 @@ function place(data: CheckoutData, state: CheckoutState): void {
           </li>
         </ul>
 
-        <div class={["store-orders-checkout-totals", state.quoting && "is-quoting"]}>
+        <div class="store-orders-checkout-totals">
           <OrderTotals
             subtotalCents={data.quote.subtotalCents}
             shippingCents={data.quote.shippingCents}

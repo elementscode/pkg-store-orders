@@ -7,6 +7,7 @@ import {
   AlertDialogFooter,
 } from "@elements/ui/alert-dialog";
 import { Badge } from "@elements/ui/badge";
+import { focusFirst, tabbables } from "@elements/ui/behaviors";
 import { Button } from "@elements/ui/button";
 import { Field } from "@elements/ui/field";
 import { FormFooter, FormRow, FormSection } from "@elements/ui/form-section";
@@ -140,7 +141,15 @@ function edit(state: RatesState, rate: ShippingRate): void {
   document.getElementById(FORM_ID)?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
+/* "Cancel" is disabled once no rate is being edited, and a disabled button
+   cannot keep focus. Focus goes to the first field of the form first. */
 function cancelEdit(state: RatesState): void {
+  const form = document.getElementById(FORM_ID);
+
+  if (form) {
+    focusFirst(tabbables(form));
+  }
+
   state.form = blankForm();
   state.error = "";
   state.errorField = "";
