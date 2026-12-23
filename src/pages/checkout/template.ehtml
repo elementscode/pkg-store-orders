@@ -7,7 +7,6 @@ import { Empty, EmptyContent } from "@elements/ui/empty";
 import {
   Field,
   FieldContent,
-  FieldDescription,
   FieldLabel,
   FieldTitle,
 } from "@elements/ui/field";
@@ -261,8 +260,10 @@ function place(data: CheckoutData, state: CheckoutState): void {
                 <RadioGroupItem value={option.id} />
                 <FieldContent>
                   <FieldTitle>{option.name}</FieldTitle>
-                  <FieldDescription>{optionPrice(option, data.currency)}</FieldDescription>
                 </FieldContent>
+                <span class="store-orders-checkout-rate-price">
+                  {optionPrice(option, data.currency)}
+                </span>
               </Field>
             </FieldLabel>
           </RadioGroup>

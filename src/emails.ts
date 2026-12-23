@@ -1,5 +1,6 @@
 import { StoreOrdersOptions } from "./configure";
 import {
+  Carrier,
   Fulfillment,
   Order,
   OrderEmail,
@@ -185,22 +186,20 @@ export function shippingEmail(
   options: Required<StoreOrdersOptions>,
 ): OrderEmail {
   const url = confirmationUrl(order, options);
-  const carrier = carrierName(fulfillment.carrier);
   const shipped = shippedLines(order, fulfillment);
+
+  // A carrier the package does not know by name is left out of the sentence.
+  const carrier = fulfillment.carrier === Carrier.Other ? "" : carrierName(fulfillment.carrier);
+  const by = carrier === "" ? "" : ` with ${carrier}`;
+  const said = `${options.storeName} shipped these items of order #${order.number}${by}.`;
+
   const html: string[] = [
     `<h1>Your order is on its way</h1>`,
-    `<p>Part or all of order #${order.number} from ${escapeHtml(options.storeName)} has shipped`,
-    ` with ${escapeHtml(carrier)}.</p>`,
+    `<p>${escapeHtml(said)}</p>`,
     `<ul>${shipped.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul>`,
   ];
 
-  const text: string[] = [
-    "Your order is on its way",
-    "",
-    `Part or all of order #${order.number} from ${options.storeName} has shipped with ${carrier}.`,
-    "",
-    ...shipped,
-  ];
+  const text: string[] = ["Your order is on its way", "", said, "", ...shipped];
 
   if (fulfillment.trackingNumber) {
     html.push(`<p>Tracking number: ${escapeHtml(fulfillment.trackingNumber)}</p>`);
@@ -208,7 +207,9 @@ export function shippingEmail(
   }
 
   if (fulfillment.trackingUrl) {
-    html.push(`<p><a class="button" href="${escapeHtml(fulfillment.trackingUrl)}">Track the package</a></p>`);
+    const link = escapeHtml(fulfillment.trackingUrl);
+
+    html.push(`<p><a class="button" href="${link}">Track the package</a></p>`);
     text.push(`Track the package: ${fulfillment.trackingUrl}`);
   }
 

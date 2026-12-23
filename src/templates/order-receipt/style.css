@@ -84,7 +84,51 @@
     list-style: none;
   }
 
+  /* One shipment: when it shipped, what it carries, then who carries it. */
+  .store-orders-receipt-shipment {
+    display: grid;
+    gap: var(--space-1);
+    justify-items: start;
+  }
+
+  .store-orders-receipt-shipment + .store-orders-receipt-shipment {
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--rule);
+  }
+
+  /* The carrier and the tracking number, each a label and its value on a line. */
+  .store-orders-receipt-tracking {
+    display: grid;
+    gap: var(--space-1);
+    width: 100%;
+    margin: var(--space-2) 0;
+    font-size: var(--text-sm);
+  }
+
+  .store-orders-receipt-tracking div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+
+  .store-orders-receipt-tracking dt {
+    color: var(--ink-soft);
+    font-weight: var(--weight-regular);
+  }
+
+  .store-orders-receipt-tracking dd {
+    margin: 0;
+    color: var(--ink);
+    text-align: end;
+  }
+
+  .store-orders-receipt-number {
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
   .store-orders-receipt-link {
+    font-size: var(--text-sm);
     color: var(--ink);
     text-decoration: underline;
     text-underline-offset: 0.2em;

@@ -99,24 +99,30 @@ function paymentLine(order: CustomerOrder): string {
           Not shipped yet. We will email {order.email} when it ships.
         </p>
         <ul class="store-orders-receipt-shipments">
-          <li e:for={shipment of order.shipments}>
-            <p class="store-orders-receipt-text">
-              Shipped {formatDay(shipment.shippedAt)} with {carrierName(shipment.carrier)}
-            </p>
+          <li e:for={shipment of order.shipments} class="store-orders-receipt-shipment">
+            <p class="store-orders-receipt-text">Shipped {formatDay(shipment.shippedAt)}</p>
             <p class="store-orders-receipt-soft">{contents(order, shipment)}</p>
-            <p e:if={shipment.trackingNumber !== null} class="store-orders-receipt-soft">
-              Tracking
-              <a
-                e:if={shipment.trackingUrl !== null}
-                class="store-orders-receipt-link"
-                href={shipment.trackingUrl ?? ""}
-                target="_blank"
-                rel="noopener"
-              >
-                {shipment.trackingNumber}
-              </a>
-              <span e:else>{shipment.trackingNumber}</span>
-            </p>
+
+            <dl class="store-orders-receipt-tracking">
+              <div>
+                <dt>Carrier</dt>
+                <dd>{carrierName(shipment.carrier)}</dd>
+              </div>
+              <div e:if={shipment.trackingNumber !== null}>
+                <dt>Tracking number</dt>
+                <dd class="store-orders-receipt-number">{shipment.trackingNumber}</dd>
+              </div>
+            </dl>
+
+            <a
+              e:if={shipment.trackingUrl !== null}
+              class="store-orders-receipt-link"
+              href={shipment.trackingUrl ?? ""}
+              target="_blank"
+              rel="noopener"
+            >
+              Track with {carrierName(shipment.carrier)}
+            </a>
           </li>
         </ul>
       </section>
