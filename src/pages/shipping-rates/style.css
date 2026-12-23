@@ -1,34 +1,29 @@
 @layer templates {
-  /* The error keeps its line while it is empty, so the table does not move. */
+  .store-orders-rates-name {
+    color: var(--ink);
+    font-weight: var(--weight-medium);
+  }
+
+  .store-orders-rates-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-1);
+  }
+
+  /* The form stops under the app's top bar when Edit brings it into view. */
+  .store-orders-rates-form {
+    margin-top: var(--space-4);
+    scroll-margin-top: var(--space-16);
+  }
+
+  /* The error keeps its line while it is empty, so nothing under it moves. */
   .store-orders-rates-error {
     min-height: 1.5em;
     margin: 0;
   }
 
-  .store-orders-rates-name {
-    min-width: 11rem;
-  }
-
-  .store-orders-rates-countries {
-    min-width: 9rem;
-  }
-
-  .store-orders-rates-money {
-    width: 7.5rem;
-  }
-
-  .store-orders-rates-position {
-    width: 4rem;
-  }
-
-  /* Save and Remove keep their places: Save is as wide as its longer word. */
-  .store-orders-rates-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--space-2);
-  }
-
-  .store-orders-rates-actions .button:first-child {
-    min-width: 4rem;
+  /* Wide enough for "Save rate" and "Add rate", so the button keeps its size. */
+  .store-orders-rates-save {
+    min-width: 7rem;
   }
 }

@@ -1,36 +1,29 @@
 @layer templates {
-  /* The error keeps its line while it is empty, so the table does not move. */
+  .store-orders-tax-name {
+    color: var(--ink);
+    font-weight: var(--weight-medium);
+  }
+
+  .store-orders-tax-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-1);
+  }
+
+  /* The form stops under the app's top bar when Edit brings it into view. */
+  .store-orders-tax-form {
+    margin-top: var(--space-4);
+    scroll-margin-top: var(--space-16);
+  }
+
+  /* The error keeps its line while it is empty, so nothing under it moves. */
   .store-orders-tax-error {
     min-height: 1.5em;
     margin: 0;
   }
 
-  .store-orders-tax-code {
-    width: 5rem;
-    text-transform: uppercase;
-  }
-
-  .store-orders-tax-region {
-    width: 9rem;
-    text-transform: uppercase;
-  }
-
-  .store-orders-tax-name {
-    min-width: 11rem;
-  }
-
-  .store-orders-tax-rate {
-    width: 6rem;
-  }
-
-  /* Save and Remove keep their places: Save is as wide as its longer word. */
-  .store-orders-tax-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--space-2);
-  }
-
-  .store-orders-tax-actions .button:first-child {
-    min-width: 4rem;
+  /* Wide enough for "Save rate" and "Add rate", so the button keeps its size. */
+  .store-orders-tax-save {
+    min-width: 7rem;
   }
 }

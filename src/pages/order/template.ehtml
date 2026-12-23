@@ -3,12 +3,15 @@ import type { OrderData } from "./index";
 import { Button } from "@elements/ui/button";
 import { Card, CardContent } from "@elements/ui/card";
 import { Checkbox } from "@elements/ui/checkbox";
-import { Dialog, DialogClose, DialogFooter } from "@elements/ui/dialog";
+import { DetailItem, DetailList } from "@elements/ui/detail-list";
+import { Dialog, DialogFooter } from "@elements/ui/dialog";
 import { Field } from "@elements/ui/field";
+import { FormRow } from "@elements/ui/form-section";
 import { Input } from "@elements/ui/input";
 import { Label } from "@elements/ui/label";
 import { NativeSelect } from "@elements/ui/native-select";
 import { NumberInput } from "@elements/ui/number-input";
+import { PageHeader } from "@elements/ui/page-header";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
 import {
   CARRIERS,
@@ -22,6 +25,7 @@ import {
   Refund,
   addressLines,
   carrierName,
+  counted,
   formatDay,
   formatInstant,
   formatMoney,
@@ -100,8 +104,47 @@ function leftCents(order: Order): number {
   return (order.paidCents ?? 0) - order.refundedCents;
 }
 
-function netCents(order: Order): number {
+/* What the store keeps of the payment: what was paid, less the refunds and
+   the processing fee. Null for an order that is not paid. */
+function netCents(order: Order): number | null {
+  if (order.paidCents === null) {
+    return null;
+  }
+
   return leftCents(order) - (order.processorFeeCents ?? 0);
+}
+
+/* What was refunded. Null for an order that is not paid, which has nothing
+   to refund, so the page shows no amount where there is none. */
+function refundedOrNull(order: Order): number | null {
+  return order.paidCents === null ? null : order.refundedCents;
+}
+
+/* An amount as money, or null for an amount that is not known. */
+function moneyOrNull(cents: number | null, currency: string): string | null {
+  return cents === null ? null : formatMoney(cents, currency);
+}
+
+/* The payment vendor's name over its id of the payment, "Stripe reference". */
+function vendorLabel(order: Order): string {
+  if (order.paymentVendor === null) {
+    return "Payment reference";
+  }
+
+  const vendor = order.paymentVendor;
+
+  return `${vendor.charAt(0).toUpperCase()}${vendor.slice(1)} reference`;
+}
+
+/* When the order was placed, and that it was canceled when it was. */
+function placedLine(order: Order): string {
+  const placed = `Placed ${formatInstant(order.placedAt)}`;
+
+  if (order.canceledAt === null) {
+    return placed;
+  }
+
+  return `${placed}. Canceled ${formatInstant(order.canceledAt)}.`;
 }
 
 /* What happened to the units of a line, under its name. */
@@ -183,15 +226,35 @@ function setRefundQuantity(
   state.refundAmount = cents > 0 ? cents / 100 : null;
 }
 
-function refundLabel(state: OrderState, order: Order): string {
+/* The amount in the Refund dialog in cents, or null while there is none. */
+function refundCents(state: OrderState): number | null {
   if (state.refundAmount === null || state.refundAmount <= 0) {
-    return "Refund";
+    return null;
   }
 
-  return `Refund ${formatMoney(Math.round(state.refundAmount * 100), order.currency)}`;
+  return Math.round(state.refundAmount * 100);
+}
+
+function refundLabel(state: OrderState, order: Order): string {
+  const cents = refundCents(state);
+
+  return cents === null ? "Refund" : `Refund ${formatMoney(cents, order.currency)}`;
+}
+
+/* The Fulfill button says how many units the shipment carries. */
+function fulfillLabel(state: OrderState): string {
+  const units = state.fulfillLines.reduce((sum, line) => sum + (line.quantity ?? 0), 0);
+
+  return units === 0 ? "Fulfill" : `Fulfill ${counted(units, "item", "items")}`;
 }
 
 function fulfillNow(data: OrderData, state: OrderState): void {
+  if (quantitiesOf(state.fulfillLines).length === 0) {
+    state.error = "Enter how many of an item this shipment carries.";
+
+    return;
+  }
+
   state.saving = true;
   state.error = "";
 
@@ -211,8 +274,10 @@ function fulfillNow(data: OrderData, state: OrderState): void {
 }
 
 function refundNow(data: OrderData, state: OrderState): void {
-  if (state.refundAmount === null || state.refundAmount <= 0) {
-    state.error = "Enter the amount to refund.";
+  const amountCents = refundCents(state);
+
+  if (amountCents === null) {
+    state.error = "Choose the items to refund, or enter an amount.";
 
     return;
   }
@@ -223,7 +288,7 @@ function refundNow(data: OrderData, state: OrderState): void {
   try {
     data.order = refundOrder(data.order.id, {
       lines: quantitiesOf(state.refundLines),
-      amountCents: Math.round(state.refundAmount * 100),
+      amountCents,
       reason: state.reason,
       restock: state.restock,
     });
@@ -248,7 +313,7 @@ function unitsOf(order: Order, lines: LineQuantity[]): string {
     const line = order.lines.find((candidate) => candidate.id === each.lineId);
 
     if (line) {
-      named.push(`${lineName(line)} x ${each.quantity}`);
+      named.push(`${lineName(line)} × ${each.quantity}`);
     }
   }
 
@@ -290,41 +355,39 @@ function timeline(order: Order): OrderEvent[] {
   private state: OrderState = blankState(),
 )>
   <div class="store-orders-order stack is-lg">
-    <header class="store-orders-order-head">
-      <div class="stack is-xs">
-        <p class="eyebrow">
-          <a class="link-action" href={data.path}>Orders</a>
-        </p>
-        <h1>{data.title}</h1>
-        <div class="cluster is-sm">
-          <span class="store-orders-order-date">{formatInstant(data.order.placedAt)}</span>
-          <PaymentBadge
-            status={data.order.paymentStatus}
-            canceled={data.order.canceledAt !== null}
-          />
-          <FulfillmentBadge status={data.order.fulfillmentStatus} />
-        </div>
-      </div>
+    <PageHeader
+      label="Order"
+      title={data.title}
+      description={placedLine(data.order)}
+      backHref={data.path}
+      backText="Orders"
+    >
+      <PaymentBadge
+        slot="badge"
+        status={data.order.paymentStatus}
+        canceled={data.order.canceledAt !== null}
+      />
+      <FulfillmentBadge slot="badge" status={data.order.fulfillmentStatus} />
 
-      <div class="cluster is-sm">
-        <Button
-          e:if={data.canFulfill}
-          variant="primary"
-          disabled={openUnits(data.order) === 0 || data.order.canceledAt !== null}
-          onclick={() => startFulfill(state, data.order)}
-        >
-          Fulfill…
-        </Button>
-        <Button
-          e:if={data.canRefund}
-          variant="outline"
-          disabled={leftCents(data.order) <= 0}
-          onclick={() => startRefund(state, data.order)}
-        >
-          Refund…
-        </Button>
-      </div>
-    </header>
+      <Button
+        e:if={data.canRefund}
+        slot="actions"
+        variant="outline"
+        disabled={leftCents(data.order) <= 0}
+        onclick={() => startRefund(state, data.order)}
+      >
+        Refund…
+      </Button>
+      <Button
+        e:if={data.canFulfill}
+        slot="actions"
+        variant="primary"
+        disabled={openUnits(data.order) === 0 || data.order.canceledAt !== null}
+        onclick={() => startFulfill(state, data.order)}
+      >
+        Fulfill…
+      </Button>
+    </PageHeader>
 
     <div class="store-orders-order-columns">
       <div class="stack is-lg">
@@ -437,67 +500,82 @@ function timeline(order: Order): OrderEvent[] {
       <div class="stack is-lg">
         <Card title="Customer">
           <CardContent>
-            <p class="store-orders-order-item">{data.order.customerName}</p>
-            <p>
-              <a class="link-action" href={`mailto:${data.order.email}`}>{data.order.email}</a>
-            </p>
-            <p>
-              <a class="link-action" href={customerUrl(data)}>Orders of this customer</a>
-            </p>
+            <DetailList columns={1}>
+              <DetailItem label="Name" value={data.order.customerName} />
+              <DetailItem
+                label="Email"
+                value={data.order.email}
+                href={`mailto:${data.order.email}`}
+              />
+              <DetailItem
+                label="Orders"
+                value="Every order of this customer"
+                href={customerUrl(data)}
+              />
+            </DetailList>
           </CardContent>
         </Card>
 
-        <Card title="Ships to">
+        <Card title="Addresses">
           <CardContent>
-            <address class="store-orders-order-address">
-              <span e:for={line of addressLines(data.order.shipping)}>{line}</span>
-            </address>
-          </CardContent>
-        </Card>
-
-        <Card e:if={data.order.billing !== null} title="Billed to">
-          <CardContent>
-            <address class="store-orders-order-address">
-              <span e:for={line of addressLines(data.order.billing ?? data.order.shipping)}>
-                {line}
-              </span>
-            </address>
+            <DetailList columns={1}>
+              <DetailItem label="Ships to">
+                <address class="store-orders-order-address">
+                  <span e:for={line of addressLines(data.order.shipping)}>{line}</span>
+                </address>
+              </DetailItem>
+              <DetailItem label="Billed to">
+                <address e:if={data.order.billing !== null} class="store-orders-order-address">
+                  <span e:for={line of addressLines(data.order.billing ?? data.order.shipping)}>
+                    {line}
+                  </span>
+                </address>
+                <span e:else>The shipping address</span>
+              </DetailItem>
+            </DetailList>
           </CardContent>
         </Card>
 
         <Card title="Payment">
           <CardContent>
-            <p e:if={data.order.paidAt === null} class="store-orders-order-none">
-              This order is not paid.
-            </p>
-            <dl e:else class="store-orders-order-facts">
-              <div>
-                <dt>Paid</dt>
-                <dd>{formatMoney(data.order.paidCents ?? 0, data.order.currency)}</dd>
-              </div>
-              <div>
-                <dt>Refunded</dt>
-                <dd>{formatMoney(data.order.refundedCents, data.order.currency)}</dd>
-              </div>
-              <div>
-                <dt>Processing fee</dt>
-                <dd>{formatMoney(data.order.processorFeeCents ?? 0, data.order.currency)}</dd>
-              </div>
-              <div class="is-strong">
-                <dt>Net</dt>
-                <dd>{formatMoney(netCents(data.order), data.order.currency)}</dd>
-              </div>
-              <div>
-                <dt>Paid on</dt>
-                <dd>{formatDay(data.order.paidAt ?? data.order.placedAt)}</dd>
-              </div>
-              <div>
-                <dt>{data.order.paymentVendor}</dt>
-                <dd class="font-mono store-orders-order-reference">
-                  {data.order.paymentReference}
-                </dd>
-              </div>
-            </dl>
+            <DetailList layout="inline" columns={1}>
+              <DetailItem
+                label="Paid"
+                value={moneyOrNull(data.order.paidCents, data.order.currency)}
+                numeric
+                unknownLabel="Not paid"
+              />
+              <DetailItem
+                label="Refunded"
+                value={moneyOrNull(refundedOrNull(data.order), data.order.currency)}
+                numeric
+                unknownLabel="Nothing to refund"
+              />
+              <DetailItem
+                label="Processing fee"
+                value={moneyOrNull(data.order.processorFeeCents, data.order.currency)}
+                numeric
+                unknownLabel="No fee yet"
+              />
+              <DetailItem
+                label="Net"
+                class="store-orders-order-net"
+                value={moneyOrNull(netCents(data.order), data.order.currency)}
+                numeric
+                unknownLabel="Not paid"
+              />
+              <DetailItem
+                label="Paid on"
+                value={data.order.paidAt === null ? null : formatDay(data.order.paidAt)}
+                unknownLabel="Not paid"
+              />
+              <DetailItem
+                label={vendorLabel(data.order)}
+                class="store-orders-order-reference"
+                value={data.order.paymentReference}
+                unknownLabel="No payment"
+              />
+            </DetailList>
           </CardContent>
         </Card>
       </div>
@@ -506,12 +584,15 @@ function timeline(order: Order): OrderEvent[] {
     <Dialog
       open={state.fulfillOpen}
       title="Fulfill items"
-      description="Record a shipment. The customer is emailed the tracking number."
+      description="Record a shipment. The customer is emailed the carrier and the tracking number."
+      dismissOnOutside={!state.saving}
+      dismissOnEscape={!state.saving}
     >
-      <form class="stack is-md" onsubmit={() => fulfillNow(data, state)}>
-        <div class="store-orders-order-dialog-lines">
+      <form class="store-orders-order-dialog" novalidate onsubmit={() => fulfillNow(data, state)}>
+        <fieldset class="store-orders-order-dialog-lines">
+          <legend class="store-orders-order-dialog-legend">Items in this shipment</legend>
           <div e:for={line of state.fulfillLines} class="store-orders-order-dialog-line">
-            <span>
+            <span class="store-orders-order-dialog-name">
               {line.name}
               <span class="store-orders-order-note">{line.max} to ship</span>
             </span>
@@ -520,26 +601,39 @@ function timeline(order: Order): OrderEvent[] {
               min={0}
               max={line.max}
               size="sm"
+              class="store-orders-order-dialog-quantity"
               aria-label={`Quantity of ${line.name}`}
             />
           </div>
-        </div>
+        </fieldset>
 
-        <Field label="Carrier">
-          <NativeSelect name="carrier" value={state.carrier} options={CARRIER_OPTIONS} block />
-        </Field>
+        <FormRow>
+          <Field label="Carrier" reserveError={false}>
+            <NativeSelect name="carrier" value={state.carrier} options={CARRIER_OPTIONS} block />
+          </Field>
 
-        <Field label="Tracking number">
-          <Input name="trackingNumber" value={state.trackingNumber} autocomplete="off" />
-        </Field>
+          <Field label="Tracking number" reserveError={false}>
+            <Input
+              name="trackingNumber"
+              value={state.trackingNumber}
+              placeholder="Optional"
+              autocomplete="off"
+            />
+          </Field>
+        </FormRow>
 
         <p class="store-orders-order-dialog-error error" role="alert">{state.error}</p>
 
         <DialogFooter>
-          <DialogClose>
-            <Button>Cancel</Button>
-          </DialogClose>
-          <Button type="submit" variant="primary" loading={state.saving}>Fulfill</Button>
+          <Button disabled={state.saving} onclick={() => (state.fulfillOpen = false)}>Cancel</Button>
+          <Button
+            type="submit"
+            variant="primary"
+            class="store-orders-order-fulfill"
+            loading={state.saving}
+          >
+            {fulfillLabel(state)}
+          </Button>
         </DialogFooter>
       </form>
     </Dialog>
@@ -547,12 +641,15 @@ function timeline(order: Order): OrderEvent[] {
     <Dialog
       open={state.refundOpen}
       title="Refund"
-      description={`${formatMoney(leftCents(data.order), data.order.currency)} of the payment can be refunded.`}
+      description="Choose the items to refund, or enter an amount. The money goes back to the customer's payment."
+      dismissOnOutside={!state.saving}
+      dismissOnEscape={!state.saving}
     >
-      <form class="stack is-md" onsubmit={() => refundNow(data, state)}>
-        <div class="store-orders-order-dialog-lines">
+      <form class="store-orders-order-dialog" novalidate onsubmit={() => refundNow(data, state)}>
+        <fieldset class="store-orders-order-dialog-lines">
+          <legend class="store-orders-order-dialog-legend">Items to refund</legend>
           <div e:for={line of state.refundLines} class="store-orders-order-dialog-line">
-            <span>
+            <span class="store-orders-order-dialog-name">
               {line.name}
               <span class="store-orders-order-note">{line.max} can be refunded</span>
             </span>
@@ -561,38 +658,55 @@ function timeline(order: Order): OrderEvent[] {
               min={0}
               max={line.max}
               size="sm"
+              class="store-orders-order-dialog-quantity"
               aria-label={`Quantity of ${line.name}`}
               onValueChange={(quantity) => setRefundQuantity(state, data.order, line, quantity)}
             />
           </div>
-        </div>
 
-        <Field label="Amount" description="Filled in from the quantities, with their tax.">
-          <NumberInput
-            name="amount"
-            value={state.refundAmount}
-            min={0}
-            step={0.01}
-            buttons="none"
-            format={{ style: "currency", currency: data.order.currency }}
+          <Label class="store-orders-order-dialog-restock">
+            <Checkbox name="restock" checked={state.restock} />
+            Put the refunded items back in stock
+          </Label>
+        </fieldset>
+
+        <FormRow>
+          <Field label="Amount" reserveError={false}>
+            <NumberInput
+              name="amount"
+              value={state.refundAmount}
+              min={0}
+              step={0.01}
+              buttons="none"
+              placeholder={formatMoney(0, data.order.currency)}
+              format={{ style: "currency", currency: data.order.currency }}
+            />
+          </Field>
+
+          <Field label="Reason" reserveError={false}>
+            <Input name="reason" value={state.reason} placeholder="Arrived damaged" />
+          </Field>
+        </FormRow>
+
+        <DetailList layout="inline" columns={1} aria-label="What this refund comes to">
+          <DetailItem
+            label="Left of the payment"
+            value={formatMoney(leftCents(data.order), data.order.currency)}
+            numeric
           />
-        </Field>
-
-        <Field label="Reason">
-          <Input name="reason" value={state.reason} placeholder="Arrived damaged" />
-        </Field>
-
-        <Label>
-          <Checkbox name="restock" checked={state.restock} />
-          Put the refunded items back in stock
-        </Label>
+          <DetailItem
+            label="This refund"
+            class="store-orders-order-net"
+            value={moneyOrNull(refundCents(state), data.order.currency)}
+            numeric
+            unknownLabel="No amount yet"
+          />
+        </DetailList>
 
         <p class="store-orders-order-dialog-error error" role="alert">{state.error}</p>
 
         <DialogFooter>
-          <DialogClose>
-            <Button>Cancel</Button>
-          </DialogClose>
+          <Button disabled={state.saving} onclick={() => (state.refundOpen = false)}>Cancel</Button>
           <Button
             type="submit"
             variant="danger"

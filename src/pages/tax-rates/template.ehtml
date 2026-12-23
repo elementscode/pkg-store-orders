@@ -1,16 +1,29 @@
 import "./style.css";
 import type { TaxRatesData } from "./index";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogFooter,
+} from "@elements/ui/alert-dialog";
 import { Button } from "@elements/ui/button";
-import { Checkbox } from "@elements/ui/checkbox";
+import { Field } from "@elements/ui/field";
+import { FormFooter, FormRow, FormSection } from "@elements/ui/form-section";
 import { Input } from "@elements/ui/input";
+import { NativeSelect } from "@elements/ui/native-select";
 import { NumberInput } from "@elements/ui/number-input";
+import { PageHeader } from "@elements/ui/page-header";
+import { Switch } from "@elements/ui/switch";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
-import { TaxRate } from "../../models";
+import { TableFrame } from "@elements/ui/table-frame";
+import { Country, TaxRate, counted, formatRate } from "../../models";
 import { deleteTaxRate, updateTaxRate } from "../../rpc";
 
-/* A rate as its row edits it: the rate as a percent. The row with an empty
-   id is the rate being added. */
-interface RateRow {
+const FORM_ID = "store-orders-tax-form";
+
+/* A rate as the form edits it: the rate as a percent, and an empty region
+   for the whole country. An empty id is a rate being added. */
+interface RateForm {
   id: string;
   country: string;
   region: string;
@@ -19,17 +32,33 @@ interface RateRow {
   appliesToShipping: boolean;
 }
 
-/* What the page keeps while it is open. busy is the id of the row being saved. */
+/* What the page keeps while it is open: the rates, the form, and the rate
+   the Remove dialog asks about. */
 interface RatesState {
-  rows: RateRow[];
-  busy: string | null;
+  rates: TaxRate[];
+  form: RateForm;
+  saving: boolean;
+
+  /* Why the form was refused, and the field it is about. An empty field is
+     a refusal by the server, shown over the buttons. */
   error: string;
+  errorField: "" | "name" | "percent";
+  removeOpen: boolean;
+  removeId: string;
+  removeName: string;
+  removing: boolean;
+  removeError: string;
 }
 
-function blankRow(): RateRow {
+interface Choice {
+  value: string;
+  label: string;
+}
+
+function blankForm(countries: Country[]): RateForm {
   return {
     id: "",
-    country: "",
+    country: countries[0]?.code ?? "",
     region: "",
     name: "",
     percent: null,
@@ -37,7 +66,7 @@ function blankRow(): RateRow {
   };
 }
 
-function rowOf(rate: TaxRate): RateRow {
+function formOf(rate: TaxRate): RateForm {
   return {
     id: rate.id,
     country: rate.country,
@@ -48,166 +77,354 @@ function rowOf(rate: TaxRate): RateRow {
   };
 }
 
-/* Every rate as a row, then the row that adds one. */
-function rowsOf(rates: TaxRate[]): RateRow[] {
-  return [...rates.map(rowOf), blankRow()];
+function blankState(data: TaxRatesData): RatesState {
+  return {
+    rates: data.rates,
+    form: blankForm(data.countries),
+    saving: false,
+    error: "",
+    errorField: "",
+    removeOpen: false,
+    removeId: "",
+    removeName: "",
+    removing: false,
+    removeError: "",
+  };
 }
 
-function saveLabel(row: RateRow): string {
-  return row.id === "" ? "Add" : "Save";
+function countryOf(countries: Country[], code: string): Country | undefined {
+  return countries.find((country) => country.code === code);
 }
 
-function save(state: RatesState, row: RateRow): void {
-  if (row.percent === null) {
-    state.error = "Enter the rate as a percent, such as 7.25.";
+function countryName(countries: Country[], code: string): string {
+  return countryOf(countries, code)?.name ?? code;
+}
+
+/* The region of a rate by its name, or that the rate is the whole country's. */
+function regionName(countries: Country[], rate: TaxRate): string {
+  if (rate.region === null) {
+    return "Whole country";
+  }
+
+  const regions = countryOf(countries, rate.country)?.regions ?? [];
+
+  return regions.find((region) => region.code === rate.region)?.name ?? rate.region;
+}
+
+/* The place a rate is charged in, "California, United States". */
+function placeName(countries: Country[], rate: TaxRate): string {
+  const country = countryName(countries, rate.country);
+
+  return rate.region === null ? country : `${regionName(countries, rate)}, ${country}`;
+}
+
+/* Every country the form lists, and the form's own when the list lacks it. */
+function countryChoices(countries: Country[], code: string): Choice[] {
+  const choices = countries.map((country) => ({ value: country.code, label: country.name }));
+
+  if (code !== "" && !countryOf(countries, code)) {
+    choices.push({ value: code, label: code });
+  }
+
+  return choices;
+}
+
+/* The regions of the form's country, after the choice of the whole country. */
+function regionChoices(countries: Country[], form: RateForm): Choice[] {
+  const regions = countryOf(countries, form.country)?.regions ?? [];
+  const choices = [{ value: "", label: "Whole country" }];
+
+  for (const region of regions) {
+    choices.push({ value: region.code, label: region.name });
+  }
+
+  if (form.region !== "" && !regions.some((region) => region.code === form.region)) {
+    choices.push({ value: form.region, label: form.region });
+  }
+
+  return choices;
+}
+
+function hasRegions(countries: Country[], form: RateForm): boolean {
+  return (countryOf(countries, form.country)?.regions ?? []).length > 0;
+}
+
+function formTitle(form: RateForm): string {
+  return form.id === "" ? "Add a rate" : "Change a rate";
+}
+
+function saveLabel(form: RateForm): string {
+  return form.id === "" ? "Add rate" : "Save rate";
+}
+
+/* Puts a rate in the form and brings the form into view. */
+function edit(state: RatesState, rate: TaxRate): void {
+  state.form = formOf(rate);
+  state.error = "";
+  state.errorField = "";
+
+  document.getElementById(FORM_ID)?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function cancelEdit(state: RatesState, countries: Country[]): void {
+  state.form = blankForm(countries);
+  state.error = "";
+  state.errorField = "";
+}
+
+/* The refusal to show under a field, or over the buttons for no field. */
+function errorOf(state: RatesState, field: RatesState["errorField"]): string {
+  return state.errorField === field ? state.error : "";
+}
+
+/* A region belongs to its country, so another country starts with none. */
+function setCountry(state: RatesState, e: Event): void {
+  state.form.country = (e.target as HTMLSelectElement).value;
+  state.form.region = "";
+}
+
+function save(state: RatesState, countries: Country[]): void {
+  const form = state.form;
+
+  state.error = "";
+  state.errorField = "";
+
+  if (form.name.trim() === "") {
+    state.error = "Enter the name of the tax.";
+    state.errorField = "name";
 
     return;
   }
 
-  state.busy = row.id;
-  state.error = "";
+  if (form.percent === null) {
+    state.error = "Enter a percent, such as 7.25.";
+    state.errorField = "percent";
+
+    return;
+  }
+
+  state.saving = true;
 
   try {
-    const rates = updateTaxRate({
-      id: row.id === "" ? undefined : row.id,
-      country: row.country,
-      region: row.region.trim() === "" ? null : row.region,
-      name: row.name,
-      rateBasisPoints: Math.round(row.percent * 100),
-      appliesToShipping: row.appliesToShipping,
+    state.rates = updateTaxRate({
+      id: form.id === "" ? undefined : form.id,
+      country: form.country,
+      region: form.region.trim() === "" ? null : form.region,
+      name: form.name,
+      rateBasisPoints: Math.round(form.percent * 100),
+      appliesToShipping: form.appliesToShipping,
     });
 
-    state.rows = rowsOf(rates);
+    state.form = blankForm(countries);
   } catch (e) {
     state.error = (e as Error).message;
   }
 
-  state.busy = null;
+  state.saving = false;
 }
 
-function remove(state: RatesState, row: RateRow): void {
-  state.busy = row.id;
-  state.error = "";
+function askRemove(state: RatesState, rate: TaxRate, countries: Country[]): void {
+  state.removeId = rate.id;
+  state.removeName = `${rate.name}, ${placeName(countries, rate)}`;
+  state.removeError = "";
+  state.removeOpen = true;
+}
+
+/* Removes the rate the dialog asks about. The dialog stays open until the
+   server answers, and shows a refusal. */
+function removeNow(state: RatesState, e: MouseEvent, countries: Country[]): void {
+  e.preventDefault();
+
+  state.removing = true;
+  state.removeError = "";
 
   try {
-    state.rows = rowsOf(deleteTaxRate(row.id));
-  } catch (e) {
-    state.error = (e as Error).message;
+    state.rates = deleteTaxRate(state.removeId);
+
+    if (state.form.id === state.removeId) {
+      state.form = blankForm(countries);
+    }
+
+    state.removeOpen = false;
+  } catch (error) {
+    state.removeError = (error as Error).message;
   }
 
-  state.busy = null;
+  state.removing = false;
 }
 
 /**
- * The tax rates of the store, edited in place: a country, a region code or
- * none for the whole country, the name an order shows, the rate as a
- * percent and whether it is charged on shipping too. An order is charged
- * its country's rate and its region's rate, each as its own line. The last
- * row adds a rate. data is what load() returns.
+ * The tax rates of the store: a table of the rates, and a form that adds
+ * one or changes the one whose Edit button was pressed. A rate has a
+ * country, a region or none for the whole country, the name an order
+ * shows, the rate as a percent and whether it is charged on shipping too.
+ * An order is charged its country's rate and its region's rate, each as its
+ * own line. Removing a rate asks first. data is what load() returns.
  */
 <TaxRates (
   data: TaxRatesData,
-  private state: RatesState = { rows: rowsOf(data.rates), busy: null, error: "" },
+  private state: RatesState = blankState(data),
 )>
   <div class="store-orders-tax stack is-lg">
-    <header class="stack is-xs">
-      <p class="eyebrow">Settings</p>
-      <h1>Tax rates</h1>
-      <p class="lede">
-        An order is charged the rate of its country and the rate of its region, each on its own line.
-      </p>
-    </header>
+    <PageHeader
+      label="Settings"
+      title="Tax rates"
+      description="An order is charged the rate of its country and the rate of its region, each on its own line."
+    />
 
-    <p class="store-orders-tax-error error" role="alert">{state.error}</p>
+    <TableFrame
+      total={state.rates.length}
+      pageSize={Math.max(state.rates.length, 1)}
+      rangeText={() => counted(state.rates.length, "rate", "rates")}
+      emptyTitle="No tax rates yet"
+      emptyDescription="Orders are charged no tax until a rate is added below."
+    >
+      <Table label="Tax rates">
+        <table>
+          <thead>
+            <tr>
+              <TableHead>Name</TableHead>
+              <TableHead>Country</TableHead>
+              <TableHead>Region</TableHead>
+              <TableHead align="end">Rate</TableHead>
+              <TableHead>Charged on</TableHead>
+              <TableHead align="end">
+                <span class="sr-only">Edit or remove</span>
+              </TableHead>
+            </tr>
+          </thead>
+          <tbody>
+            <tr e:for={rate of state.rates} e:key={(each) => each.id}>
+              <TableCell>
+                <span class="store-orders-tax-name">{rate.name}</span>
+              </TableCell>
+              <TableCell>{countryName(data.countries, rate.country)}</TableCell>
+              <TableCell>{regionName(data.countries, rate)}</TableCell>
+              <TableCell align="end">{formatRate(rate.rateBasisPoints)}</TableCell>
+              <TableCell>{rate.appliesToShipping ? "Items and shipping" : "Items"}</TableCell>
+              <TableCell align="end">
+                <div class="store-orders-tax-actions">
+                  <Button variant="ghost" size="sm" onclick={() => edit(state, rate)}>Edit</Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onclick={() => askRemove(state, rate, data.countries)}
+                  >
+                    Remove
+                  </Button>
+                </div>
+              </TableCell>
+            </tr>
+          </tbody>
+        </table>
+      </Table>
+    </TableFrame>
 
-    <Table label="Tax rates">
-      <table>
-        <thead>
-          <tr>
-            <TableHead>Country</TableHead>
-            <TableHead>Region</TableHead>
-            <TableHead>Name</TableHead>
-            <TableHead>Rate</TableHead>
-            <TableHead>On shipping</TableHead>
-            <TableHead align="end">
-              <span class="sr-only">Save or remove</span>
-            </TableHead>
-          </tr>
-        </thead>
-        <tbody>
-          <tr e:for={row of state.rows}>
-            <TableCell>
-              <Input
-                value={row.country}
-                size="sm"
-                placeholder="US"
-                maxlength={2}
-                list="store-orders-tax-countries"
-                aria-label="Country, as a two letter code"
-                class="store-orders-tax-code"
-              />
-            </TableCell>
-            <TableCell>
-              <Input
-                value={row.region}
-                size="sm"
-                placeholder="Whole country"
-                aria-label="Region code, or empty for the whole country"
-                class="store-orders-tax-region"
-              />
-            </TableCell>
-            <TableCell>
-              <Input
-                value={row.name}
-                size="sm"
-                placeholder="Sales tax"
-                aria-label="Name"
-                class="store-orders-tax-name"
-              />
-            </TableCell>
-            <TableCell>
-              <NumberInput
-                value={row.percent}
-                min={0}
-                max={100}
-                step={0.01}
-                size="sm"
-                buttons="none"
-                placeholder="7.25"
-                aria-label="Rate, as a percent"
-                class="store-orders-tax-rate"
-              />
-            </TableCell>
-            <TableCell>
-              <Checkbox checked={row.appliesToShipping} aria-label="Charged on shipping" />
-            </TableCell>
-            <TableCell align="end">
-              <div class="store-orders-tax-actions">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  loading={state.busy === row.id}
-                  onclick={() => save(state, row)}
-                >
-                  {saveLabel(row)}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={row.id === "" || state.busy === row.id}
-                  onclick={() => remove(state, row)}
-                >
-                  Remove
-                </Button>
-              </div>
-            </TableCell>
-          </tr>
-        </tbody>
-      </table>
-    </Table>
+    <form
+      id={FORM_ID}
+      class="store-orders-tax-form"
+      novalidate
+      onsubmit={() => save(state, data.countries)}
+    >
+      <FormSection
+        layout="split"
+        title={formTitle(state.form)}
+        description="A country and region has one rate. Saving a rate for a place that has one changes it."
+      >
+        <FormRow>
+          <Field label="Country" required>
+            <NativeSelect
+              name="country"
+              value={state.form.country}
+              options={countryChoices(data.countries, state.form.country)}
+              block
+              onchange={(e: Event) => setCountry(state, e)}
+            />
+          </Field>
 
-    <datalist id="store-orders-tax-countries">
-      <option e:for={country of data.countries} value={country.code}>{country.name}</option>
-    </datalist>
+          <Field label="Region">
+            <NativeSelect
+              e:if={hasRegions(data.countries, state.form)}
+              name="region"
+              value={state.form.region}
+              options={regionChoices(data.countries, state.form)}
+              block
+            />
+            <Input
+              e:else
+              name="region"
+              value={state.form.region}
+              placeholder="Whole country"
+              autocomplete="off"
+            />
+          </Field>
+        </FormRow>
+
+        <FormRow>
+          <Field
+            label="Name"
+            required
+            description="An order shows it beside the amount."
+            error={errorOf(state, "name")}
+          >
+            <Input name="name" value={state.form.name} placeholder="Sales tax" autocomplete="off" />
+          </Field>
+
+          <Field label="Rate, as a percent" required error={errorOf(state, "percent")}>
+            <NumberInput
+              name="percent"
+              value={state.form.percent}
+              min={0}
+              max={100}
+              step={0.01}
+              buttons="none"
+              placeholder="7.25"
+            />
+          </Field>
+        </FormRow>
+
+        <Field orientation="horizontal" label="Charge it on shipping too" reserveError={false}>
+          <Switch name="appliesToShipping" checked={state.form.appliesToShipping} />
+        </Field>
+
+        <p class="store-orders-tax-error error" role="alert">{errorOf(state, "")}</p>
+      </FormSection>
+
+      <FormFooter layout="split">
+        <Button
+          type="submit"
+          variant="primary"
+          class="store-orders-tax-save"
+          loading={state.saving}
+        >
+          {saveLabel(state.form)}
+        </Button>
+        <Button
+          disabled={state.form.id === ""}
+          onclick={() => cancelEdit(state, data.countries)}
+        >
+          Cancel
+        </Button>
+      </FormFooter>
+    </form>
+
+    <AlertDialog
+      open={state.removeOpen}
+      title="Remove this tax rate?"
+      description={`${state.removeName}. New orders there are no longer charged it. Orders already placed keep their tax lines.`}
+    >
+      <p class="store-orders-tax-error error" role="alert">{state.removeError}</p>
+
+      <AlertDialogFooter>
+        <AlertDialogCancel disabled={state.removing}>Cancel</AlertDialogCancel>
+        <AlertDialogAction
+          variant="danger"
+          loading={state.removing}
+          onclick={(e: MouseEvent) => removeNow(state, e, data.countries)}
+        >
+          Remove rate
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </AlertDialog>
   </div>
 </TaxRates>

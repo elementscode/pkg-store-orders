@@ -1,16 +1,29 @@
 import "./style.css";
 import type { ShippingRatesData } from "./index";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogFooter,
+} from "@elements/ui/alert-dialog";
+import { Badge } from "@elements/ui/badge";
 import { Button } from "@elements/ui/button";
-import { Checkbox } from "@elements/ui/checkbox";
+import { Field } from "@elements/ui/field";
+import { FormFooter, FormRow, FormSection } from "@elements/ui/form-section";
 import { Input } from "@elements/ui/input";
 import { NumberInput } from "@elements/ui/number-input";
+import { PageHeader } from "@elements/ui/page-header";
+import { Switch } from "@elements/ui/switch";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
-import { ShippingRate } from "../../models";
+import { TableFrame } from "@elements/ui/table-frame";
+import { ShippingRate, counted, formatMoney } from "../../models";
 import { deleteShippingRate, updateShippingRate } from "../../rpc";
 
-/* A rate as its row edits it: money in the currency's unit, countries as
-   text. The row with an empty id is the rate being added. */
-interface RateRow {
+const FORM_ID = "store-orders-rates-form";
+
+/* A rate as the form edits it: money in the currency's unit, countries as
+   text. An empty id is a rate being added. */
+interface RateForm {
   id: string;
   name: string;
   countries: string;
@@ -21,14 +34,25 @@ interface RateRow {
   active: boolean;
 }
 
-/* What the page keeps while it is open. busy is the id of the row being saved. */
+/* What the page keeps while it is open: the rates, the form, and the rate
+   the Remove dialog asks about. */
 interface RatesState {
-  rows: RateRow[];
-  busy: string | null;
+  rates: ShippingRate[];
+  form: RateForm;
+  saving: boolean;
+
+  /* Why the form was refused, and the field it is about. An empty field is
+     a refusal by the server, shown over the buttons. */
   error: string;
+  errorField: "" | "name" | "price";
+  removeOpen: boolean;
+  removeId: string;
+  removeName: string;
+  removing: boolean;
+  removeError: string;
 }
 
-function blankRow(): RateRow {
+function blankForm(): RateForm {
   return {
     id: "",
     name: "",
@@ -41,7 +65,7 @@ function blankRow(): RateRow {
   };
 }
 
-function rowOf(rate: ShippingRate): RateRow {
+function formOf(rate: ShippingRate): RateForm {
   return {
     id: rate.id,
     name: rate.name,
@@ -54,9 +78,19 @@ function rowOf(rate: ShippingRate): RateRow {
   };
 }
 
-/* Every rate as a row, then the row that adds one. */
-function rowsOf(rates: ShippingRate[]): RateRow[] {
-  return [...rates.map(rowOf), blankRow()];
+function blankState(rates: ShippingRate[]): RatesState {
+  return {
+    rates,
+    form: blankForm(),
+    saving: false,
+    error: "",
+    errorField: "",
+    removeOpen: false,
+    removeId: "",
+    removeName: "",
+    removing: false,
+    removeError: "",
+  };
 }
 
 function cents(amount: number | null): number {
@@ -70,184 +104,304 @@ function countriesOf(text: string): string[] {
     .filter((code) => code !== "");
 }
 
-function saveLabel(row: RateRow): string {
-  return row.id === "" ? "Add" : "Save";
+function shipsTo(rate: ShippingRate): string {
+  return rate.countries.length === 0 ? "Everywhere" : rate.countries.join(", ");
 }
 
-function save(state: RatesState, row: RateRow): void {
-  if (row.price === null) {
-    state.error = "Enter the price of the rate.";
+/* The order subtotals a rate applies to, "$100.00 and up". */
+function ordersOf(rate: ShippingRate, currency: string): string {
+  const from = formatMoney(rate.minOrderCents, currency);
+
+  if (rate.maxOrderCents === null) {
+    return rate.minOrderCents === 0 ? "Any subtotal" : `${from} and up`;
+  }
+
+  return `${from} to ${formatMoney(rate.maxOrderCents, currency)}`;
+}
+
+function priceOf(rate: ShippingRate, currency: string): string {
+  return rate.priceCents === 0 ? "No charge" : formatMoney(rate.priceCents, currency);
+}
+
+function formTitle(form: RateForm): string {
+  return form.id === "" ? "Add a rate" : "Change a rate";
+}
+
+function saveLabel(form: RateForm): string {
+  return form.id === "" ? "Add rate" : "Save rate";
+}
+
+/* Puts a rate in the form and brings the form into view. */
+function edit(state: RatesState, rate: ShippingRate): void {
+  state.form = formOf(rate);
+  state.error = "";
+  state.errorField = "";
+
+  document.getElementById(FORM_ID)?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function cancelEdit(state: RatesState): void {
+  state.form = blankForm();
+  state.error = "";
+  state.errorField = "";
+}
+
+/* The refusal to show under a field, or over the buttons for no field. */
+function errorOf(state: RatesState, field: RatesState["errorField"]): string {
+  return state.errorField === field ? state.error : "";
+}
+
+function save(state: RatesState): void {
+  const form = state.form;
+
+  state.error = "";
+  state.errorField = "";
+
+  if (form.name.trim() === "") {
+    state.error = "Enter the name of the rate.";
+    state.errorField = "name";
 
     return;
   }
 
-  state.busy = row.id;
-  state.error = "";
+  if (form.price === null) {
+    state.error = "Enter the price of the rate.";
+    state.errorField = "price";
+
+    return;
+  }
+
+  state.saving = true;
 
   try {
-    const rates = updateShippingRate({
-      id: row.id === "" ? undefined : row.id,
-      name: row.name,
-      countries: countriesOf(row.countries),
-      minOrderCents: cents(row.minOrder),
-      maxOrderCents: row.maxOrder === null ? null : cents(row.maxOrder),
-      priceCents: cents(row.price),
-      position: row.position ?? 0,
-      active: row.active,
+    state.rates = updateShippingRate({
+      id: form.id === "" ? undefined : form.id,
+      name: form.name,
+      countries: countriesOf(form.countries),
+      minOrderCents: cents(form.minOrder),
+      maxOrderCents: form.maxOrder === null ? null : cents(form.maxOrder),
+      priceCents: cents(form.price),
+      position: form.position ?? 0,
+      active: form.active,
     });
 
-    state.rows = rowsOf(rates);
+    state.form = blankForm();
   } catch (e) {
     state.error = (e as Error).message;
   }
 
-  state.busy = null;
+  state.saving = false;
 }
 
-function remove(state: RatesState, row: RateRow): void {
-  state.busy = row.id;
-  state.error = "";
+function askRemove(state: RatesState, rate: ShippingRate): void {
+  state.removeId = rate.id;
+  state.removeName = rate.name;
+  state.removeError = "";
+  state.removeOpen = true;
+}
+
+/* Removes the rate the dialog asks about. The dialog stays open until the
+   server answers, and shows a refusal. */
+function removeNow(state: RatesState, e: MouseEvent): void {
+  e.preventDefault();
+
+  state.removing = true;
+  state.removeError = "";
 
   try {
-    state.rows = rowsOf(deleteShippingRate(row.id));
-  } catch (e) {
-    state.error = (e as Error).message;
+    state.rates = deleteShippingRate(state.removeId);
+
+    if (state.form.id === state.removeId) {
+      state.form = blankForm();
+    }
+
+    state.removeOpen = false;
+  } catch (error) {
+    state.removeError = (error as Error).message;
   }
 
-  state.busy = null;
+  state.removing = false;
 }
 
 /**
- * The shipping rates of the store, edited in place: a name, the countries
- * it ships to (two letter codes, or none for everywhere), the order
- * subtotals it applies to, its price, its place in the list and whether a
- * checkout offers it. The last row adds a rate. data is what load()
- * returns.
+ * The shipping rates of the store: a table of the rates, and a form that
+ * adds one or changes the one whose Edit button was pressed. A rate has a
+ * name, the countries it ships to (two letter codes, or none for
+ * everywhere), the order subtotals it applies to, its price, its place in
+ * the list and whether a checkout offers it. Removing a rate asks first.
+ * data is what load() returns.
  */
 <ShippingRates (
   data: ShippingRatesData,
-  private state: RatesState = { rows: rowsOf(data.rates), busy: null, error: "" },
+  private state: RatesState = blankState(data.rates),
 )>
   <div class="store-orders-rates stack is-lg">
-    <header class="stack is-xs">
-      <p class="eyebrow">Settings</p>
-      <h1>Shipping rates</h1>
-      <p class="lede">
-        A checkout offers the active rates that ship to the address and fit the order's subtotal.
-      </p>
-    </header>
+    <PageHeader
+      label="Settings"
+      title="Shipping rates"
+      description="A checkout offers the active rates that ship to the address and fit the order's subtotal."
+    />
 
-    <p class="store-orders-rates-error error" role="alert">{state.error}</p>
+    <TableFrame
+      total={state.rates.length}
+      pageSize={Math.max(state.rates.length, 1)}
+      rangeText={() => counted(state.rates.length, "rate", "rates")}
+      emptyTitle="No shipping rates yet"
+      emptyDescription="A checkout needs a rate to ship an order. Add the first one below."
+    >
+      <Table label="Shipping rates">
+        <table>
+          <thead>
+            <tr>
+              <TableHead>Name</TableHead>
+              <TableHead>Ships to</TableHead>
+              <TableHead>Order subtotal</TableHead>
+              <TableHead align="end">Price</TableHead>
+              <TableHead>Checkout</TableHead>
+              <TableHead align="end">
+                <span class="sr-only">Edit or remove</span>
+              </TableHead>
+            </tr>
+          </thead>
+          <tbody>
+            <tr e:for={rate of state.rates} e:key={(each) => each.id}>
+              <TableCell>
+                <span class="store-orders-rates-name">{rate.name}</span>
+              </TableCell>
+              <TableCell>{shipsTo(rate)}</TableCell>
+              <TableCell>{ordersOf(rate, data.currency)}</TableCell>
+              <TableCell align="end">{priceOf(rate, data.currency)}</TableCell>
+              <TableCell>
+                <Badge variant={rate.active ? "success" : "neutral"} dot>
+                  {rate.active ? "Offered" : "Not offered"}
+                </Badge>
+              </TableCell>
+              <TableCell align="end">
+                <div class="store-orders-rates-actions">
+                  <Button variant="ghost" size="sm" onclick={() => edit(state, rate)}>Edit</Button>
+                  <Button variant="ghost" size="sm" onclick={() => askRemove(state, rate)}>
+                    Remove
+                  </Button>
+                </div>
+              </TableCell>
+            </tr>
+          </tbody>
+        </table>
+      </Table>
+    </TableFrame>
 
-    <Table label="Shipping rates">
-      <table>
-        <thead>
-          <tr>
-            <TableHead>Name</TableHead>
-            <TableHead>Countries</TableHead>
-            <TableHead>Orders from</TableHead>
-            <TableHead>Orders up to</TableHead>
-            <TableHead>Price</TableHead>
-            <TableHead>Order</TableHead>
-            <TableHead>Active</TableHead>
-            <TableHead align="end">
-              <span class="sr-only">Save or remove</span>
-            </TableHead>
-          </tr>
-        </thead>
-        <tbody>
-          <tr e:for={row of state.rows}>
-            <TableCell>
-              <Input
-                value={row.name}
-                size="sm"
-                placeholder="Standard"
-                aria-label="Name"
-                class="store-orders-rates-name"
-              />
-            </TableCell>
-            <TableCell>
-              <Input
-                value={row.countries}
-                size="sm"
-                placeholder="Everywhere"
-                aria-label="Countries, as two letter codes"
-                class="store-orders-rates-countries"
-              />
-            </TableCell>
-            <TableCell>
-              <NumberInput
-                value={row.minOrder}
-                min={0}
-                step={0.01}
-                size="sm"
-                buttons="none"
-                format={{ style: "currency", currency: data.currency }}
-                aria-label="Smallest order subtotal"
-                class="store-orders-rates-money"
-              />
-            </TableCell>
-            <TableCell>
-              <NumberInput
-                value={row.maxOrder}
-                min={0}
-                step={0.01}
-                size="sm"
-                buttons="none"
-                placeholder="No limit"
-                format={{ style: "currency", currency: data.currency }}
-                aria-label="Largest order subtotal"
-                class="store-orders-rates-money"
-              />
-            </TableCell>
-            <TableCell>
-              <NumberInput
-                value={row.price}
-                min={0}
-                step={0.01}
-                size="sm"
-                buttons="none"
-                format={{ style: "currency", currency: data.currency }}
-                aria-label="Price"
-                class="store-orders-rates-money"
-              />
-            </TableCell>
-            <TableCell>
-              <NumberInput
-                value={row.position}
-                min={0}
-                size="sm"
-                buttons="none"
-                aria-label="Place in the list"
-                class="store-orders-rates-position"
-              />
-            </TableCell>
-            <TableCell>
-              <Checkbox checked={row.active} aria-label="Offered at checkout" />
-            </TableCell>
-            <TableCell align="end">
-              <div class="store-orders-rates-actions">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  loading={state.busy === row.id}
-                  onclick={() => save(state, row)}
-                >
-                  {saveLabel(row)}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={row.id === "" || state.busy === row.id}
-                  onclick={() => remove(state, row)}
-                >
-                  Remove
-                </Button>
-              </div>
-            </TableCell>
-          </tr>
-        </tbody>
-      </table>
-    </Table>
+    <form id={FORM_ID} class="store-orders-rates-form" novalidate onsubmit={() => save(state)}>
+      <FormSection
+        layout="split"
+        title={formTitle(state.form)}
+        description="The name is what a shopper reads at checkout, with the price beside it."
+      >
+        <Field label="Name" required error={errorOf(state, "name")}>
+          <Input name="name" value={state.form.name} placeholder="Standard" autocomplete="off" />
+        </Field>
+
+        <FormRow>
+          <Field
+            label="Price"
+            required
+            description="0 ships at no charge."
+            error={errorOf(state, "price")}
+          >
+            <NumberInput
+              name="price"
+              value={state.form.price}
+              min={0}
+              step={0.01}
+              buttons="none"
+              format={{ style: "currency", currency: data.currency }}
+            />
+          </Field>
+
+          <Field label="Place in the list" description="Lower numbers are listed first.">
+            <NumberInput name="position" value={state.form.position} min={0} buttons="none" />
+          </Field>
+        </FormRow>
+      </FormSection>
+
+      <FormSection
+        layout="split"
+        title="Where it applies"
+        description="A rate is offered to an order that ships to one of its countries and whose subtotal is in its range."
+      >
+        <Field
+          label="Countries"
+          description="Two letter codes with commas between, such as US, CA. Leave empty to ship everywhere."
+        >
+          <Input
+            name="countries"
+            value={state.form.countries}
+            placeholder="Everywhere"
+            autocomplete="off"
+          />
+        </Field>
+
+        <FormRow>
+          <Field label="Subtotal from">
+            <NumberInput
+              name="minOrder"
+              value={state.form.minOrder}
+              min={0}
+              step={0.01}
+              buttons="none"
+              format={{ style: "currency", currency: data.currency }}
+            />
+          </Field>
+
+          <Field label="Subtotal up to">
+            <NumberInput
+              name="maxOrder"
+              value={state.form.maxOrder}
+              min={0}
+              step={0.01}
+              buttons="none"
+              placeholder="No limit"
+              format={{ style: "currency", currency: data.currency }}
+            />
+          </Field>
+        </FormRow>
+
+        <Field orientation="horizontal" label="Offer at checkout" reserveError={false}>
+          <Switch name="active" checked={state.form.active} />
+        </Field>
+
+        <p class="store-orders-rates-error error" role="alert">{errorOf(state, "")}</p>
+      </FormSection>
+
+      <FormFooter layout="split">
+        <Button
+          type="submit"
+          variant="primary"
+          class="store-orders-rates-save"
+          loading={state.saving}
+        >
+          {saveLabel(state.form)}
+        </Button>
+        <Button disabled={state.form.id === ""} onclick={() => cancelEdit(state)}>Cancel</Button>
+      </FormFooter>
+    </form>
+
+    <AlertDialog
+      open={state.removeOpen}
+      title={`Remove ${state.removeName}?`}
+      description="A checkout stops offering it. Orders already placed keep their shipping line."
+    >
+      <p class="store-orders-rates-error error" role="alert">{state.removeError}</p>
+
+      <AlertDialogFooter>
+        <AlertDialogCancel disabled={state.removing}>Cancel</AlertDialogCancel>
+        <AlertDialogAction
+          variant="danger"
+          loading={state.removing}
+          onclick={(e: MouseEvent) => removeNow(state, e)}
+        >
+          Remove rate
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </AlertDialog>
   </div>
 </ShippingRates>
