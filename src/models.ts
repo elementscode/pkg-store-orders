@@ -169,8 +169,10 @@ export interface OrderLineInput {
 /**
  * An order to place. billing is left out when it is the shipping address.
  * at is when the order was placed, for a seed that writes history.
- * cartToken is not stored: it is given to the onPlaced hook, so the app can
- * mark the shopper's cart as ordered.
+ * cartToken is the token of the cart the order is placed from. It is
+ * stored on the order, so the checkout of that cart finds the order while
+ * it waits for its payment, and it is given to the onPlaced hook, so the app
+ * can mark the shopper's cart as ordered.
  */
 export interface PlaceOrderInput {
   userId: string | null;

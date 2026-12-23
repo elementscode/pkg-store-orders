@@ -94,6 +94,12 @@ create table if not exists storeOrders.orders (
   currency text not null check (currency ~ '^[A-Z]{3}$'),
   placedAt timestamptz not null default now(),
 
+  -- The token of the cart the order was placed from, which the app's
+  -- checkout passes. Null for an order placed another way. While the order
+  -- waits for its payment, the checkout of the same cart starts with what
+  -- this order holds, and continues with this order.
+  cartToken text check (cartToken <> ''),
+
   -- The shipping line, copied from the rate that was chosen. The order must
   -- read the same after the rate is renamed, repriced or removed.
   shippingRateName text not null check (shippingRateName <> ''),
@@ -136,6 +142,11 @@ create unique index if not exists ordersVendorId
 create index if not exists ordersPlacedAt on storeOrders.orders (placedAt desc, id desc);
 
 create index if not exists ordersPaidAt on storeOrders.orders (paidAt);
+
+-- The order of a cart that waits for its payment.
+create index if not exists ordersCartToken
+  on storeOrders.orders (cartToken, placedAt desc, id desc)
+  where paidAt is null and canceledAt is null;
 
 create index if not exists ordersUserId on storeOrders.orders (userId, placedAt desc);
 

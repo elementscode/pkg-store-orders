@@ -28,7 +28,7 @@ import {
   saveShippingRate,
   saveTaxRate,
 } from "./rates";
-import { beginPayment, cancelOrder, fulfill, placeOrder, refund } from "./services";
+import { beginPayment, cancelOrder, fulfill, placeCartOrder, refund } from "./services";
 
 /**
  * Records a shipment of an order and returns the order as it now is.
@@ -169,8 +169,11 @@ function stockMessage(error: unknown, lines: OrderLineInput[]): string | null {
 /**
  * Places the order of the shopper's cart and starts its payment. Returns
  * the address of the payment page to send the browser to. A signed-in
- * shopper's order is placed under the email address of the account. An
- * order whose payment cannot be started is canceled, so no stock stays held.
+ * shopper's order is placed under the email address of the account. A
+ * shopper who came back from the payment page and continues again goes on
+ * with the order the cart already has, so no second order is placed and its
+ * stock is held once. An order whose payment cannot be started is canceled,
+ * so no stock stays held.
  *
  * @rpc
  */
@@ -187,7 +190,7 @@ export function checkoutPlace(cartToken: string | null, form: CheckoutForm): { u
   }
 
   try {
-    order = placeOrder({
+    order = placeCartOrder({
       userId,
       email: accountEmail ?? form.email,
       shipping: form.shipping,

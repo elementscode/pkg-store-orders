@@ -36,7 +36,7 @@ import {
   formatMoney,
   refundAmountOf,
 } from "./models";
-import { findOrder, findOrderByToken } from "./orders";
+import { findOrder, findOrderByToken, pendingOrderOfCart } from "./orders";
 import { countryCode, quote, regionCode } from "./rates";
 
 /* Text a person typed, with no space at its ends, or null when it is empty. */
@@ -92,6 +92,7 @@ function insertOrder(input: PlaceOrderInput, email: string, priced: Quote, rateN
       userId,
       email,
       currency,
+      cartToken,
       placedAt,
       shippingRateName,
       shippingCents
@@ -99,6 +100,7 @@ function insertOrder(input: PlaceOrderInput, email: string, priced: Quote, rateN
       ${input.userId},
       ${email},
       ${storeOrdersOptions().currency},
+      ${textOrNull(input.cartToken)},
       ${input.at ?? new Date()},
       ${rateName},
       ${priced.shippingCents}
@@ -269,6 +271,93 @@ export function placeOrder(input: PlaceOrderInput): Order {
     reportPlaced(order, { cartToken: input.cartToken ?? null });
 
     return order;
+  });
+}
+
+/* Whether an order waiting for its payment is the order this input would
+   place: the same buyer, address, lines, shipping rate and total. */
+function sameOrder(pending: Order, input: PlaceOrderInput): boolean {
+  const shipping = cleanAddress(input.shipping);
+
+  const priced = quote({
+    lines: input.lines,
+    country: shipping.country,
+    region: shipping.region,
+    shippingRateId: input.shippingRateId,
+  });
+
+  const rate = priced.shippingOptions.find((option) => option.id === input.shippingRateId);
+
+  const sameLines = pending.lines.length === input.lines.length && input.lines.every((line, at) => {
+    const placed = pending.lines[at];
+
+    return (
+      placed.variantId === line.variantId &&
+      placed.quantity === line.quantity &&
+      placed.unitPriceCents === line.unitPriceCents &&
+      placed.title === line.title &&
+      placed.variantTitle === (line.variantTitle ?? "") &&
+      placed.sku === line.sku
+    );
+  });
+
+  const sameAddress =
+    pending.shipping.name === shipping.name &&
+    pending.shipping.line1 === shipping.line1 &&
+    pending.shipping.line2 === shipping.line2 &&
+    pending.shipping.city === shipping.city &&
+    pending.shipping.region === shipping.region &&
+    pending.shipping.postalCode === shipping.postalCode &&
+    pending.shipping.country === shipping.country;
+
+  return (
+    sameLines &&
+    sameAddress &&
+    pending.billing === null &&
+    !input.billing &&
+    pending.userId === input.userId &&
+    pending.email === input.email.trim() &&
+    pending.shippingRateName === rate?.name &&
+    pending.totalCents === priced.totalCents
+  );
+}
+
+/**
+ * The order a checkout continues to its payment with. A cart has one order
+ * waiting for payment at most, so its stock is held once. When the cart's
+ * waiting order is the one this input would place, that order is returned
+ * and nothing is written. When the shopper changed the address, the
+ * shipping rate or the cart, the waiting order is canceled and a new one is
+ * placed, in one transaction: a new order that is refused leaves the
+ * waiting one as it was. With no cartToken it places an order.
+ *
+ * @server
+ */
+export function placeCartOrder(input: PlaceOrderInput): Order {
+  const cartToken = textOrNull(input.cartToken);
+
+  if (cartToken === null) {
+    return placeOrder(input);
+  }
+
+  return db.tx(() => {
+    // Two requests of one cart wait for each other, so a second press of
+    // the button finds the order the first one placed.
+    db.query`select pg_advisory_xact_lock(hashtextextended(${cartToken}, 0))`;
+
+    const pending = pendingOrderOfCart(cartToken);
+
+    if (pending === null) {
+      return placeOrder(input);
+    }
+
+    if (sameOrder(pending, input)) {
+      return pending;
+    }
+
+    cancelOrder(pending.id);
+
+    return placeOrder(input);
   });
 }
 

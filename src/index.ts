@@ -9,6 +9,7 @@ export {
   listOrders,
   orderFacts,
   ordersOfUser,
+  pendingOrderOfCart,
 } from "./orders";
 export {
   listShippingRates,
@@ -26,6 +27,7 @@ export {
   fulfill,
   linkOrdersToUser,
   paymentUrls,
+  placeCartOrder,
   placeOrder,
   recordPayment,
   refund,

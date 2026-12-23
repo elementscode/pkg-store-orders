@@ -72,7 +72,7 @@ in `bigint`. Every table has `id`, `createdAt`, `updatedAt` and a
 
 | Table | Columns |
 |---|---|
-| `orders` | `number` (from the sequence `orderNumbers`, starting at 1001, unique), `userId` (bare uuid of the app's user, or null for a guest), `email`, `currency`, `placedAt`, `shippingRateName` and `shippingCents` (copied), `paidAt`, `paidCents`, `processorFeeCents`, `vendor`, `vendorId` (the payment vendor and its id of the payment; all five null until paid; vendor and id unique together), `canceledAt` (never set on a paid order), `token` (random, unique) |
+| `orders` | `number` (from the sequence `orderNumbers`, starting at 1001, unique), `userId` (bare uuid of the app's user, or null for a guest), `email`, `currency`, `cartToken` (the token of the cart the order was placed from, or null), `placedAt`, `shippingRateName` and `shippingCents` (copied), `paidAt`, `paidCents`, `processorFeeCents`, `vendor`, `vendorId` (the payment vendor and its id of the payment; all five null until paid; vendor and id unique together), `canceledAt` (never set on a paid order), `token` (random, unique) |
 | `addresses` | `orderId`, `kind`, `name`, `line1`, `line2`, `city`, `region`, `postalCode`, `country` (two capital letters); unique `(orderId, kind)`; copied |
 | `lines` | `orderId`, `variantId` (bare uuid of the catalog's variant), `title`, `variantTitle`, `sku`, `unitPriceCents`, `quantity`, `position`, `amountCents` (generated); copied |
 | `taxLines` | `orderId`, `name`, `rateBasisPoints`, `amountCents`; copied |
@@ -187,7 +187,9 @@ pages do.
 | Function | What it does |
 |---|---|
 | `quote(input: QuoteInput): Quote` | Prices lines for a country and region: the shipping rates that apply, the shipping line, each tax line and the total. |
-| `placeOrder(input: PlaceOrderInput): Order` | Writes the order and the `placed` event and calls `onPlaced`, in one transaction. `at` dates a historical order. |
+| `placeOrder(input: PlaceOrderInput): Order` | Writes the order and the `placed` event and calls `onPlaced`, in one transaction. `at` dates a historical order. `cartToken` is stored on the order. |
+| `placeCartOrder(input: PlaceOrderInput): Order` | The order a checkout continues to payment with. When the cart of `cartToken` has an order waiting for payment that is the same buyer, address, lines, shipping rate and total, it returns that order and writes nothing. When something changed, it cancels the waiting order and places a new one in one transaction. A cart has one waiting order at most, so its stock is held once. |
+| `pendingOrderOfCart(cartToken: string): Order \| null` | The newest order of a cart that is neither paid nor canceled. |
 | `beginPayment(orderId: string): { url: string }` | Calls `startPayment` and returns the payment page's address. |
 | `confirmReturn(token: string, vendorId: string): Order` | Calls `confirmPayment`, and `recordPayment` when the hook says the payment was made. |
 | `recordPayment(orderId: string, paid: PaidResult, at?: Date, opts?: { notify?: boolean }): Order` | Marks the order paid, adds the event and calls `onPaid` in one transaction, then calls `onConfirmationEmail`. The same `vendorId` a second time changes nothing. An amount that is not the order's total is refused. `notify: false` sends no email. |
@@ -269,6 +271,19 @@ page, `customers` 50 and `account-orders` 20. A page number past the last
 page shows the last page. The `customers` page may be
 routed at any path: its search and its page links use the path of the
 request.
+
+What a shopper enters at checkout is kept by the order the checkout places,
+not by the browser. "Continue to payment" places the order with the cart's
+token. While that order waits for its payment, `checkout` starts its form
+with the order's email, address and shipping rate, whether the shopper came
+back by the payment page's cancel link (`?canceled=<token>`, which also
+shows one line that the payment was not completed), by the Back button, or
+by opening the page again. Continuing again goes on with the same order. An
+app must pass the `cartToken` and `cartLinesOfToken` hooks for this. With no
+waiting order, a signed-in shopper's form starts with the address of their
+latest order. A waiting order is canceled when the shopper continues with a
+changed address, rate or cart, when its payment cannot be started, and by
+`cancelOrder`.
 
 `checkout-return` redirects to the confirmation page after it records the
 payment. `account-order` answers not found for an order of another user.

@@ -142,6 +142,17 @@ function place(data: CheckoutData, state: CheckoutState): void {
   }
 }
 
+/* A shopper who presses Back on the payment page can get this page as the
+   browser kept it, with the button still busy. The fields are as they were
+   typed, and the button works again. */
+function watchReturn(state: CheckoutState): void {
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+      state.placing = false;
+    }
+  });
+}
+
 /**
  * The checkout: the contact email, the shipping address and the shipping
  * method at the start, and the order summary beside them. The summary is
@@ -153,7 +164,7 @@ function place(data: CheckoutData, state: CheckoutState): void {
   data: CheckoutData,
   private state: CheckoutState = { quoting: false, placing: false, error: "" },
 )>
-  <div class="store-orders-checkout">
+  <div class="store-orders-checkout" oninsert={() => watchReturn(state)}>
     <Empty
       e:if={data.lines.length === 0}
       title="Your bag is empty"

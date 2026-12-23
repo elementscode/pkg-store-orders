@@ -328,6 +328,30 @@ export function findOrderByToken(token: string): Order {
   return oneOrder(sql`o.token = ${token}`, "No order has that link.");
 }
 
+/**
+ * The order of a cart that waits for its payment: the newest order placed
+ * from the cart with this token that is neither paid nor canceled, or null.
+ * It holds what the shopper entered at checkout.
+ *
+ * @server
+ */
+export function pendingOrderOfCart(cartToken: string): Order | null {
+  const found = readOrders(sql`o.id = (
+    select waiting.id
+    from storeOrders.orders waiting
+    where
+      waiting.cartToken = ${cartToken}
+      and waiting.paidAt is null
+      and waiting.canceledAt is null
+    order by
+      waiting.placedAt desc,
+      waiting.id desc
+    limit 1
+  )`);
+
+  return found.at(0) ?? null;
+}
+
 /* The conditions of a filter, joined with "and". */
 function conditionsOf(filter: OrderFilter): Sql {
   const conditions: Sql[] = [sql`true`];

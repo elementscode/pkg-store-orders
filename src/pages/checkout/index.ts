@@ -11,12 +11,13 @@ import {
   Address,
   COUNTRIES,
   Country,
+  Order,
   OrderLineInput,
   Quote,
   StoreOrdersAction,
   chosenRateId,
 } from "../../models";
-import { findOrder, findOrderByToken, listOrders } from "../../orders";
+import { findOrder, findOrderByToken, listOrders, pendingOrderOfCart } from "../../orders";
 import { listShippingRates, quote } from "../../rates";
 import { cancelOrder } from "../../services";
 
@@ -98,9 +99,12 @@ function lastAddress(userId: string | null): Address | null {
 }
 
 /* A shopper who left the payment page comes back with the order's token.
-   The unpaid order is canceled, so the stock it held is released, and the
-   cart is as it was. */
-function cancelAbandoned(token: unknown): string {
+   The order of the shopper's cart stays as it is, waiting for its payment:
+   the form starts with what it holds, and continuing goes on with it. An
+   unpaid order that is not the cart's waiting order can never be continued,
+   so it is canceled and the stock it held is released. Returns the line the
+   page says, or nothing for a token of no unpaid order. */
+function returnedNotice(token: unknown, pending: Order | null): string {
   if (typeof token !== "string" || token === "") {
     return "";
   }
@@ -108,7 +112,11 @@ function cancelAbandoned(token: unknown): string {
   try {
     const order = findOrderByToken(token);
 
-    if (order.paidAt === null) {
+    if (order.paidAt !== null) {
+      return "";
+    }
+
+    if (order.id !== pending?.id) {
       cancelOrder(order.id);
     }
   } catch (error) {
@@ -118,12 +126,36 @@ function cancelAbandoned(token: unknown): string {
   return "Your payment was not completed, and you have not been charged. Your bag is unchanged.";
 }
 
+/* The cart priced for an address, with the shipping rate of the cart's
+   waiting order chosen when that rate still ships there. */
+function firstQuote(
+  lines: OrderLineInput[],
+  country: string,
+  region: string,
+  pending: Order | null,
+): Quote {
+  const priced = quote({ lines, country, region: region || null });
+  const chosen = priced.shippingOptions.find((option) => option.name === pending?.shippingRateName);
+
+  if (!chosen || chosen.id === priced.shippingRateId) {
+    return priced;
+  }
+
+  return quote({ lines, country, region: region || null, shippingRateId: chosen.id });
+}
+
 /**
  * Loads the checkout page: the lines of the shopper's cart from the app's
- * `cartLines` hook, the countries the store ships to, and a first quote. It
- * reads `canceled` from the query string, the token of an order whose
- * payment page the shopper left, and cancels that order. It has a route's
- * signature, so it can call redirect() or set a status, cookie or header.
+ * `cartLines` hook, the countries the store ships to, and a first quote.
+ * What a shopper entered is kept by the order the checkout placed: while the
+ * cart has an order waiting for its payment, the form starts with that
+ * order's email, address and shipping rate, whether the shopper came back
+ * by the payment page's cancel link, by the Back button or by opening the
+ * page again. With no such order a signed-in shopper's form starts with the
+ * address of their latest order. It reads `canceled` from the query string,
+ * the token of an order whose payment page the shopper left, and says that
+ * the payment was not completed. It has a route's signature, so it can call
+ * redirect() or set a status, cookie or header.
  *
  * @server
  */
@@ -131,17 +163,18 @@ export default function load(req: Request, res: Response): CheckoutData {
   authorize(StoreOrdersAction.Shop);
 
   const options = storeOrdersOptions();
-  const notice = cancelAbandoned(req.query.canceled);
   const lines = readCartLines(req);
   const cartToken = readCartToken(req);
+  const pending = cartToken === null ? null : pendingOrderOfCart(cartToken);
+  const notice = returnedNotice(req.query.canceled, pending);
   const userId = currentUserId();
   const accountEmail = userId === null ? null : currentUserEmail();
-  const address = lastAddress(userId);
+  const address = pending ? pending.shipping : lastAddress(userId);
   const countries = shippedCountries();
   const shipsTo = countries.some((country) => country.code === address?.country);
   const country = address && shipsTo ? address.country : countries[0].code;
   const region = address && shipsTo ? address.region ?? "" : "";
-  const priced = quote({ lines, country, region: region || null });
+  const priced = firstQuote(lines, country, region, pending);
 
   return {
     title: "Checkout",
@@ -152,7 +185,7 @@ export default function load(req: Request, res: Response): CheckoutData {
     emailFixed: accountEmail !== null,
     countries,
     form: {
-      email: accountEmail ?? "",
+      email: accountEmail ?? pending?.email ?? "",
       name: address?.name ?? "",
       line1: address?.line1 ?? "",
       line2: address?.line2 ?? "",

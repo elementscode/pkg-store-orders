@@ -23,7 +23,7 @@ import { CheckoutReturn } from "./pages/checkout-return/template";
 import confirmationLoad from "./pages/confirmation";
 import { Confirmation } from "./pages/confirmation/template";
 import { checkoutPlace, checkoutQuote } from "./rpc";
-import { fulfill, linkOrdersToUser, placeOrder } from "./services";
+import { fulfill, linkOrdersToUser, placeOrder, recordPayment } from "./services";
 import {
   Place,
   addressIn,
@@ -41,15 +41,23 @@ function request(params: Record<string, string>, query: Record<string, string> =
   return { params, query, headers: {} } as unknown as Request;
 }
 
+/* The token of the cart of the test that called shop() last. Each test has
+   its own, so no test finds the waiting order of another. */
+let cart = "";
+
 /* Hooks of a store whose cart holds the lines given, with every action allowed. */
 function shop(lines: OrderLineInput[], hooks: StoreOrdersHooks = {}): void {
+  const token = `cart-${crypto.randomUUID()}`;
+
+  cart = token;
+
   configure(
     { appUrl: "https://store.test", storeName: "Kiln", supportEmail: "help@store.test" },
     {
       authorize: () => true,
       cartLines: () => lines,
       cartLinesOfToken: () => lines,
-      cartToken: () => "cart-1",
+      cartToken: () => token,
       startPayment: (order) => ({ url: `https://pay.test/${order.token}` }),
       ...hooks,
     },
@@ -74,7 +82,7 @@ test("storefront", () => {
     const page = new Checkout({ data }).toHtml();
 
     equal(data.lines.length, 2);
-    equal(data.cartToken, "cart-1");
+    equal(data.cartToken, cart);
     equal(data.emailFixed, false);
     equal(data.quote.subtotalCents, 6400);
     assert(data.countries.some((country) => country.code === place.country), "the place is listed");
@@ -114,7 +122,7 @@ test("storefront", () => {
     equal(data.quote.taxCents, 464);
   });
 
-  test("coming back from the payment page cancels the unpaid order and says so", () => {
+  test("coming back from the payment page with an order of no cart cancels it and says so", () => {
     let released = 0;
 
     shop(twoLines(), {
@@ -132,12 +140,205 @@ test("storefront", () => {
     equal(checkoutLoad(request({}, { canceled: "no-such-token" }), RESPONSE).notice, "");
   });
 
+  test("a guest who leaves the payment page finds the checkout as they filled it", () => {
+    const place = makePlace();
+    const email = makeEmail();
+    const held: string[] = [];
+    const released: string[] = [];
+
+    shop(twoLines(), {
+      onPlaced: (order) => {
+        held.push(order.id);
+      },
+      onCanceled: (order) => {
+        released.push(order.id);
+      },
+    });
+
+    const fresh = checkoutLoad(request({}), RESPONSE);
+
+    checkoutPlace(cart, { ...formFor(place, email), shippingRateId: place.express.id });
+
+    const order = listOrders({ email }).orders[0];
+
+    // By the payment page's cancel link, by the Back button and by opening
+    // the page again: the same fields each time.
+    const byLink = checkoutLoad(request({}, { canceled: order.token }), RESPONSE);
+    const byBack = checkoutLoad(request({}), RESPONSE);
+    const page = new Checkout({ data: byLink }).toHtml();
+
+    equal(fresh.form.email, "");
+    equal(fresh.form.name, "");
+    assert(byLink.notice.includes("not completed"), `got ${byLink.notice}`);
+    assert(byLink.notice.includes("not been charged"), `got ${byLink.notice}`);
+    equal(byBack.notice, "");
+
+    for (const data of [byLink, byBack]) {
+      equal(data.form, {
+        email,
+        name: "Ada Moss",
+        line1: "12 Kiln Lane",
+        line2: "",
+        city: "Portland",
+        region: place.region,
+        postalCode: "97201",
+        country: place.country,
+        shippingRateId: place.express.id,
+      });
+      equal(data.quote.shippingCents, 2500);
+    }
+
+    assert(page.includes(`value='${email}'`), "the page has the email");
+    assert(page.includes("value='12 Kiln Lane'"), "the page has the address");
+    assert(findOrder(order.id).canceledAt === null, "the order still waits for its payment");
+    equal(held, [order.id]);
+    equal(released, []);
+  });
+
+  test("continuing again goes on with the same order, and its stock is held once", () => {
+    const place = makePlace();
+    const email = makeEmail();
+    const held: string[] = [];
+    const released: string[] = [];
+    const started: string[] = [];
+
+    shop(twoLines(), {
+      onPlaced: (order) => {
+        held.push(order.id);
+      },
+      onCanceled: (order) => {
+        released.push(order.id);
+      },
+      startPayment: (order) => {
+        started.push(order.id);
+
+        return { url: `https://pay.test/${order.token}` };
+      },
+    });
+
+    const first = checkoutPlace(cart, formFor(place, email));
+
+    checkoutLoad(request({}, { canceled: listOrders({ email }).orders[0].token }), RESPONSE);
+
+    const again = checkoutPlace(cart, formFor(place, email));
+    const orders = listOrders({ email });
+
+    equal(again.url, first.url);
+    equal(orders.total, 1);
+    equal(held, [orders.orders[0].id]);
+    equal(released, []);
+    equal(started, [orders.orders[0].id, orders.orders[0].id]);
+  });
+
+  test("continuing with another shipping rate replaces the waiting order, and one order holds stock", () => {
+    const place = makePlace();
+    const email = makeEmail();
+    const holds = new Set<string>();
+
+    shop(twoLines(), {
+      onPlaced: (order) => {
+        holds.add(order.id);
+      },
+      onCanceled: (order) => {
+        holds.delete(order.id);
+      },
+    });
+
+    checkoutPlace(cart, formFor(place, email));
+    checkoutPlace(cart, { ...formFor(place, email), shippingRateId: place.express.id });
+
+    const orders = listOrders({ email }).orders;
+    const waiting = orders.filter((order) => order.canceledAt === null);
+    const data = checkoutLoad(request({}), RESPONSE);
+
+    equal(orders.length, 2);
+    equal(waiting.length, 1);
+    equal([...holds], [waiting[0].id]);
+    equal(findOrder(waiting[0].id).shippingRateName, "Express");
+    equal(data.form.shippingRateId, place.express.id);
+  });
+
+  test("a new order that is refused leaves the waiting order and its hold as they were", () => {
+    const place = makePlace();
+    const email = makeEmail();
+    const lines = twoLines();
+    let refuse = false;
+
+    // The cancel of the waiting order and the new order are one
+    // transaction, so the refusal undoes the cancel and what its hook wrote.
+    shop(lines, {
+      onPlaced: () => {
+        if (refuse) {
+          const error = new Error("out of stock") as Error & { variantId: string; available: number };
+
+          error.variantId = lines[0].variantId;
+          error.available = 0;
+
+          throw error;
+        }
+      },
+    });
+
+    checkoutPlace(cart, formFor(place, email));
+    refuse = true;
+
+    const refused = throws(() => {
+      checkoutPlace(cart, { ...formFor(place, email), shippingRateId: place.express.id });
+    });
+
+    const orders = listOrders({ email }).orders;
+
+    assert(refused instanceof ValidationError, `got ${refused}`);
+    equal(orders.length, 1);
+    assert(orders[0].canceledAt === null, "the waiting order is not canceled");
+    equal(findOrder(orders[0].id).shippingRateName, "Standard");
+  });
+
+  test("a paid order is not a waiting order: the next checkout of the cart starts empty", () => {
+    const place = makePlace();
+    const email = makeEmail();
+
+    shop(twoLines());
+    checkoutPlace(cart, formFor(place, email));
+
+    const order = listOrders({ email }).orders[0];
+
+    recordPayment(order.id, paymentOf(findOrder(order.id)), undefined, { notify: false });
+
+    const data = checkoutLoad(request({}, { canceled: order.token }), RESPONSE);
+
+    equal(data.form.email, "");
+    equal(data.form.name, "");
+    equal(data.notice, "");
+  });
+
+  test("a signed-in shopper's waiting order comes before the address of their last order", () => {
+    const place = makePlace();
+    const userId = crypto.randomUUID();
+    const email = makeEmail();
+
+    shop(twoLines(), { currentUserId: () => userId, currentUserEmail: () => email });
+    makeOrder(place, email);
+    linkOrdersToUser(email, userId);
+
+    const moved = { ...addressIn(place), name: "Ada Moss", line1: "9 Wheel Street", city: "Salem" };
+
+    checkoutPlace(cart, { email, shipping: moved, shippingRateId: place.standard.id });
+
+    const data = checkoutLoad(request({}), RESPONSE);
+
+    equal(data.emailFixed, true);
+    equal(data.form.email, email);
+    equal(data.form.line1, "9 Wheel Street");
+    equal(data.form.city, "Salem");
+  });
+
   test("checkoutQuote prices the cart for an address and a shipping method", () => {
     const place = makePlace();
 
     shop(twoLines());
 
-    const summary = checkoutQuote("cart-1", place.country, place.region, place.express.id);
+    const summary = checkoutQuote(cart,place.country, place.region, place.express.id);
 
     equal(summary.lines.length, 2);
     equal(summary.quote.shippingCents, 2500);
@@ -158,13 +359,13 @@ test("storefront", () => {
       },
     });
 
-    const started = checkoutPlace("cart-1", formFor(place, "someone.else@test.dev"));
+    const started = checkoutPlace(cart,formFor(place, "someone.else@test.dev"));
     const placed = listOrders({ email }).orders[0];
 
     equal(started.url, `https://pay.test/${placed.token}`);
     equal(placed.userId, userId);
     equal(placed.totalCents, 7664);
-    equal(tokens, ["cart-1"]);
+    equal(tokens, [cart]);
   });
 
   test("an out-of-stock refusal from onPlaced names the product, and no order is written", () => {
@@ -183,7 +384,7 @@ test("storefront", () => {
       },
     });
 
-    const refused = throws(() => checkoutPlace("cart-1", formFor(place, email)));
+    const refused = throws(() => checkoutPlace(cart,formFor(place, email)));
 
     assert(refused instanceof ValidationError, `got ${refused}`);
     assert(refused.message.includes("Only 1 of Stoneware Mug, Moss"), `got ${refused}`);
@@ -196,7 +397,7 @@ test("storefront", () => {
 
     shop([]);
 
-    const empty = throws(() => checkoutPlace("cart-1", formFor(place, email)));
+    const empty = throws(() => checkoutPlace(cart,formFor(place, email)));
 
     shop(twoLines(), {
       startPayment: async () => {
@@ -207,7 +408,7 @@ test("storefront", () => {
     let message = "";
 
     try {
-      checkoutPlace("cart-1", formFor(place, email));
+      checkoutPlace(cart,formFor(place, email));
     } catch (error) {
       message = (error as Error).message;
     }
