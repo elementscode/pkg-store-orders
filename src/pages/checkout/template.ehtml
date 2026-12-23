@@ -150,7 +150,9 @@ function chooseRate(data: CheckoutData, state: CheckoutState, rateId: string): v
 }
 
 /* Places the order and sends the browser to the payment page. The button
-   stays busy until the browser leaves. */
+   is busy while the order is placed and no longer when the browser leaves,
+   so a shopper who presses Back on the payment page finds a button that
+   works. */
 function place(data: CheckoutData, state: CheckoutState): void {
   const form: CheckoutFields = data.form;
 
@@ -178,22 +180,12 @@ function place(data: CheckoutData, state: CheckoutState): void {
       shippingRateId: form.shippingRateId,
     });
 
+    state.placing = false;
     redirect(started.url);
   } catch (e) {
     state.error = (e as Error).message;
     state.placing = false;
   }
-}
-
-/* A shopper who presses Back on the payment page can get this page as the
-   browser kept it, with the button still busy. The fields are as they were
-   typed, and the button works again. */
-function watchReturn(state: CheckoutState): void {
-  window.addEventListener("pageshow", (event) => {
-    if (event.persisted) {
-      state.placing = false;
-    }
-  });
 }
 
 /**
@@ -214,7 +206,7 @@ function watchReturn(state: CheckoutState): void {
     unsaved: false,
   },
 )>
-  <div class="store-orders-checkout" oninsert={() => watchReturn(state)}>
+  <div class="store-orders-checkout">
     <Empty
       e:if={data.lines.length === 0}
       title="Your bag is empty"
