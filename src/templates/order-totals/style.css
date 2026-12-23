@@ -21,8 +21,10 @@
   }
 
   .store-orders-totals-row dd {
+    flex: none;
     font-variant-numeric: tabular-nums;
     text-align: end;
+    white-space: nowrap;
   }
 
   /* The total sits under a hairline and is the one line in full ink. */
