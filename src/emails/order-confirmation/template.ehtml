@@ -5,9 +5,14 @@ import { OrderConfirmationData, formatMoney } from "../../models";
  * The body of the email a customer gets when an order is paid: what was
  * ordered, what it cost, where it ships, and a link to the confirmation
  * page. An app puts it inside its own email template. data is from
- * orderConfirmationData.
+ * orderConfirmationData. orderUrl is the absolute URL of the order's
+ * confirmation page, which the app builds from getAppUrl(), its route and
+ * data.token.
  */
-<OrderConfirmationBody (data: OrderConfirmationData)>
+<OrderConfirmationBody (
+  data: OrderConfirmationData,
+  orderUrl: string,
+)>
   <h1>Thank you for your order</h1>
 
   <p>{data.storeName} received order #{data.number}. We will email you again when it ships.</p>
@@ -46,7 +51,7 @@ import { OrderConfirmationData, formatMoney } from "../../models";
     <span e:for={line of data.shipTo}>{line}<br /></span>
   </p>
 
-  <p><a class="button" href={data.url}>View your order</a></p>
+  <p><a class="button" href={orderUrl}>View your order</a></p>
 
   <p e:if={data.supportEmail !== ""}>
     Questions about your order? Write to

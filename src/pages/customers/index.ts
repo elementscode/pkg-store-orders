@@ -6,13 +6,19 @@ import { customers } from "../../orders";
 /** How many customers one page of the list shows. */
 export const CUSTOMERS_PAGE_SIZE = 50;
 
-/** What the customers page shows. path is where the app routes the merchant pages. */
+/**
+ * The link the customers page takes from the app: the orders page searched
+ * for a customer's email address, which the app writes as its route of
+ * that page with the address as the `q` query parameter. The search and
+ * the page number are a query string on the page's own address.
+ */
+export interface CustomersLinks {
+  ordersOf: (email: string) => string;
+}
+
+/** What the customers page shows. */
 export interface CustomersData {
   title: string;
-  path: string;
-
-  /** The path the app routes this page at, which its search and its pages link to. */
-  url: string;
   currency: string;
   query: string;
   page: number;
@@ -36,8 +42,7 @@ function readPage(query: string, page: number): CustomerList {
 /**
  * Loads the customers page: one page of customers, the one who spent most
  * first. A customer is the orders of one email address. It reads q (an
- * email or a name) and page from the query string, and the page's own path
- * from the request, because an app routes it where it likes. It has a route's
+ * email or a name) and page from the query string. It has a route's
  * signature, so it can call redirect() or set a status, cookie or header.
  *
  * @server
@@ -58,8 +63,6 @@ export default function load(req: Request, res: Response): CustomersData {
 
   return {
     title: "Customers",
-    path: options.path,
-    url: `${req.basePath ?? ""}${req.parsedUrl.pathname}`,
     currency: options.currency,
     query,
     page,

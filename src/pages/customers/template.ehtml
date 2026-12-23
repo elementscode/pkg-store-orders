@@ -1,26 +1,25 @@
 import "./style.css";
-import type { CustomersData } from "./index";
+import type { CustomersData, CustomersLinks } from "./index";
 import { Button, ButtonLink } from "@elements/ui/button";
 import { Input } from "@elements/ui/input";
 import { PageHeader } from "@elements/ui/page-header";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
 import { TableFrame } from "@elements/ui/table-frame";
 import { ToolbarForm } from "@elements/ui/toolbar";
-import { Customer, counted, formatDay, formatMoney, listUrl } from "../../models";
-
-/* The orders page, searched for the customer's email address. */
-function ordersUrl(data: CustomersData, customer: Customer): string {
-  return listUrl(data.path, { q: customer.email });
-}
+import { counted, formatDay, formatMoney, listQuery } from "../../models";
 
 /**
  * The customers of the store, worked out from its orders: one row for each
  * email address with the number of orders, what the paid ones came to less
  * refunds, and the first and latest order. A row opens the customer's
  * orders. The search and the page are in the address, and the server reads
- * each page. data is what load() returns.
+ * each page. data is what load() returns, and links is where the app
+ * routes the orders of one customer.
  */
-<Customers (data: CustomersData)>
+<Customers (
+  data: CustomersData,
+  links: CustomersLinks,
+)>
   <div class="store-orders-customers stack is-lg">
     <PageHeader
       label="Sales"
@@ -32,7 +31,7 @@ function ordersUrl(data: CustomersData, customer: Customer): string {
       page={data.page}
       pageSize={data.pageSize}
       total={data.list.total}
-      href={(page: number) => listUrl(data.url, { q: data.query }, page)}
+      href={(page: number) => listQuery({ q: data.query }, page)}
       filtered={data.query !== ""}
       paginationLabel="Pages of customers"
       emptyTitle="No customers yet"
@@ -42,7 +41,6 @@ function ordersUrl(data: CustomersData, customer: Customer): string {
     >
       <ToolbarForm
         slot="toolbar"
-        action={data.url}
         label="Search customers"
         summary={counted(data.list.total, "customer", "customers")}
       >
@@ -58,7 +56,7 @@ function ordersUrl(data: CustomersData, customer: Customer): string {
         <ButtonLink
           slot="actions"
           variant="ghost"
-          href={data.url}
+          href={listQuery({})}
           disabled={data.query === ""}
         >
           Clear
@@ -80,7 +78,7 @@ function ordersUrl(data: CustomersData, customer: Customer): string {
           <tbody>
             <tr e:for={customer of data.list.customers} e:key={(each) => each.email}>
               <TableCell>
-                <a class="link-action store-orders-customers-name" href={ordersUrl(data, customer)}>
+                <a class="link-action store-orders-customers-name" href={links.ordersOf(customer.email)}>
                   {customer.name}
                 </a>
                 <span class="store-orders-customers-email">{customer.email}</span>
@@ -94,7 +92,7 @@ function ordersUrl(data: CustomersData, customer: Customer): string {
         </table>
       </Table>
 
-      <ButtonLink e:if={data.query !== ""} slot="empty" href={data.url}>
+      <ButtonLink e:if={data.query !== ""} slot="empty" href={listQuery({})}>
         Clear the search
       </ButtonLink>
     </TableFrame>

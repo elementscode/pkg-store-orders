@@ -27,7 +27,17 @@ import {
   updateTaxRate,
 } from "./rpc";
 import { recordPayment } from "./services";
-import { addressIn, makeEmail, makeOrder, makePaidOrder, makePlace, paymentOf } from "./test-store";
+import {
+  LINKS,
+  addressIn,
+  allowAll,
+  makeEmail,
+  makeOrder,
+  makePaidOrder,
+  makePlace,
+  paymentOf,
+  strayAddresses,
+} from "./test-store";
 
 const NO_ID = "00000000-0000-4000-8000-000000000000";
 
@@ -201,7 +211,7 @@ test("authorize, settings and customers", () => {
   });
 
   test("the customers page lists a customer with their orders and what they spent", () => {
-    configure({ path: "/admin/orders" }, { authorize: () => true });
+    allowAll();
 
     const place = makePlace();
     const email = makeEmail();
@@ -210,22 +220,18 @@ test("authorize, settings and customers", () => {
     recordPayment(order.id, paymentOf(order), undefined, { notify: false });
     makeOrder(place, email);
 
-    const request = {
-      params: {},
-      query: { q: email },
-      parsedUrl: new URL("https://store.test/admin/people"),
-    } as unknown as Request;
-
+    const request = { params: {}, query: { q: email } } as unknown as Request;
     const data = customersLoad(request, RESPONSE);
-    const page = new Customers({ data }).toHtml();
+    const page = new Customers({ data, links: LINKS }).toHtml();
 
-    equal(data.url, "/admin/people");
-    assert(page.includes("action='/admin/people'"), "the search is sent to the page's own path");
+    assert(!page.includes("action="), "the search is sent to the page's own address");
+    assert(page.includes(`href='/t-orders?q=${encodeURIComponent(email)}'`), "a customer opens their orders");
+    assert(page.includes("href='?'"), "the search is cleared with an empty query");
+    equal(strayAddresses(page), []);
     equal(data.list.total, 1);
     equal(data.list.customers[0].orders, 2);
     assert(page.includes("Ada Moss"), "the customer is named");
     assert(page.includes("$76.64"), "what they spent is shown");
-    assert(page.includes(`href='/admin/orders?q=${encodeURIComponent(email)}'`), "a row opens the orders");
   });
 
   test("the shipping rates page has a row for each rate and a row that adds one", () => {

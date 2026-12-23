@@ -1,14 +1,10 @@
 import "./style.css";
-import type { AccountOrderRow, AccountOrdersData } from "./index";
+import type { AccountOrderRow, AccountOrdersData, AccountOrdersLinks } from "./index";
 import { ButtonLink } from "@elements/ui/button";
 import { Empty, EmptyContent } from "@elements/ui/empty";
 import { Pagination } from "@elements/ui/pagination";
-import { counted, formatDay, formatMoney, listUrl } from "../../models";
+import { counted, formatDay, formatMoney, listQuery } from "../../models";
 import { FulfillmentBadge, PaymentBadge } from "../../templates/order-status";
-
-function orderUrl(data: AccountOrdersData, order: AccountOrderRow): string {
-  return `${data.accountPath}/${order.number}`;
-}
 
 function orderName(order: AccountOrderRow): string {
   return `Order #${order.number}`;
@@ -20,9 +16,13 @@ function pageCount(data: AccountOrdersData): number {
 
 /**
  * The orders of the signed-in customer, newest first, one page at a time.
- * Each row opens the order. data is what load() returns.
+ * Each row opens the order. data is what load() returns, and links is
+ * where the app routes one order and the shop.
  */
-<AccountOrders (data: AccountOrdersData)>
+<AccountOrders (
+  data: AccountOrdersData,
+  links: AccountOrdersLinks,
+)>
   <div class="store-orders-account">
     <header class="store-orders-account-head">
       <h1 class="store-orders-account-heading">Your orders</h1>
@@ -38,13 +38,13 @@ function pageCount(data: AccountOrdersData): number {
       description="Your orders show here once you place one."
     >
       <EmptyContent>
-        <ButtonLink href={data.shopUrl} variant="primary">Start shopping</ButtonLink>
+        <ButtonLink href={links.shop} variant="primary">Start shopping</ButtonLink>
       </EmptyContent>
     </Empty>
 
     <ul e:else class="store-orders-account-list">
       <li e:for={order of data.orders}>
-        <a class="store-orders-account-row" href={orderUrl(data, order)}>
+        <a class="store-orders-account-row" href={links.order(order.number)}>
           <span class="store-orders-account-main">
             <span class="store-orders-account-number">{orderName(order)}</span>
             <span class="store-orders-account-soft">
@@ -67,7 +67,7 @@ function pageCount(data: AccountOrdersData): number {
       class="store-orders-account-pages"
       page={data.page}
       total={pageCount(data)}
-      href={(page: number) => listUrl(data.accountPath, {}, page)}
+      href={(page: number) => listQuery({}, page)}
       label="Pages of your orders"
     />
   </div>

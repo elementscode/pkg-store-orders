@@ -451,8 +451,12 @@ export interface RefundResult {
 }
 
 /**
- * Where the payment vendor sends the shopper back. The startPayment hook
- * adds the vendor's own id of the payment to successUrl as `reference`.
+ * Where the payment vendor sends the shopper back: two absolute URLs the
+ * app's paymentUrls hook builds from getAppUrl() and its own routes.
+ * successUrl is the checkout-return page with `?order=<the order's token>`,
+ * and cancelUrl is the checkout page with `?canceled=<the order's token>`.
+ * The startPayment hook adds the vendor's own id of the payment to
+ * successUrl as `reference`.
  */
 export interface PaymentUrls {
   successUrl: string;
@@ -494,7 +498,9 @@ export interface OrderConfirmationData {
   lines: OrderEmailLine[];
   totals: OrderEmailAmount[];
   shipTo: string[];
-  url: string;
+
+  /** The order's token. The app joins it to its route of the confirmation page. */
+  token: string;
   supportEmail: string;
 }
 
@@ -516,7 +522,9 @@ export interface OrderShippedData {
   lines: OrderEmailItem[];
   trackingNumber: string | null;
   trackingUrl: string | null;
-  url: string;
+
+  /** The order's token. The app joins it to its route of the confirmation page. */
+  token: string;
   supportEmail: string;
 }
 
@@ -771,11 +779,13 @@ export function chosenRateId(quote: Quote): string {
 }
 
 /**
- * The address of one page of a list: the path, each filter that is set, and
- * the page number when it is not the first. A filter with an empty value is
- * left out, so the first page of an unfiltered list is the path alone.
+ * The link to one page of a list: a query string with each filter that is
+ * set and the page number when it is not the first, which the browser
+ * resolves against the address the page is at. A filter with an empty
+ * value is left out, so the first page of an unfiltered list is "?", the
+ * page's own address with no query.
  */
-export function listUrl(path: string, filters: Record<string, string>, page: number = 1): string {
+export function listQuery(filters: Record<string, string>, page: number = 1): string {
   const params = new URLSearchParams();
 
   for (const [name, value] of Object.entries(filters)) {
@@ -788,9 +798,7 @@ export function listUrl(path: string, filters: Record<string, string>, page: num
     params.set("page", String(page));
   }
 
-  const query = params.toString();
-
-  return query === "" ? path : `${path}?${query}`;
+  return `?${params.toString()}`;
 }
 
 /** The page a query string asks for: a whole number, 1 or more. Anything else is 1. */

@@ -1,5 +1,5 @@
 import "./style.css";
-import type { AccountOrderData } from "./index";
+import type { AccountOrderData, AccountOrderLinks } from "./index";
 import { formatDay } from "../../models";
 import { OrderReceipt } from "../../templates/order-receipt";
 import { FulfillmentBadge, PaymentBadge } from "../../templates/order-status";
@@ -7,12 +7,16 @@ import { FulfillmentBadge, PaymentBadge } from "../../templates/order-status";
 /**
  * One order of the signed-in customer: its items and totals, where it
  * ships, the payment, and each shipment with its tracking number. data is
- * what load() returns.
+ * what load() returns, and links is where the app routes the list of the
+ * customer's orders.
  */
-<AccountOrder (data: AccountOrderData)>
+<AccountOrder (
+  data: AccountOrderData,
+  links: AccountOrderLinks,
+)>
   <div class="store-orders-account-order">
     <header class="store-orders-account-order-head">
-      <a class="store-orders-account-order-back" href={data.accountPath}>Your orders</a>
+      <a class="store-orders-account-order-back" href={links.orders}>Your orders</a>
       <h1 class="store-orders-account-order-heading">{data.title}</h1>
       <div class="store-orders-account-order-meta">
         <span>Placed {formatDay(data.order.placedAt)}</span>

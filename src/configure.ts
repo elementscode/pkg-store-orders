@@ -17,27 +17,6 @@ import {
  * Plain values from the app's config.jsoc, passed as `config.storeOrders`.
  */
 export interface StoreOrdersOptions {
-  /** The path the app routes the merchant pages under. An order is at `${path}/:number`. */
-  path?: string;
-
-  /** The path of the checkout page. The page a payment returns to is `${checkoutPath}/return`. */
-  checkoutPath?: string;
-
-  /** The path of the signed-in customer's orders. One order is at `${accountPath}/:number`. */
-  accountPath?: string;
-
-  /** The path of the confirmation page. An order's is `${confirmationPath}/:token`. */
-  confirmationPath?: string;
-
-  /** The path of the cart, where an empty checkout sends the shopper. */
-  cartPath?: string;
-
-  /** The path of the storefront, where "Continue shopping" leads. Empty is the home page. */
-  shopPath?: string;
-
-  /** The app's address with no slash at its end, "https://store.example". Links in emails start with it. */
-  appUrl?: string;
-
   /** The currency every order is placed in. */
   currency?: string;
 
@@ -89,9 +68,20 @@ export interface StoreOrdersHooks {
   cartLinesOfToken?: (token: string | null) => OrderLineInput[] | Promise<OrderLineInput[]>;
 
   /**
+   * The two addresses the payment vendor sends the shopper back to, which
+   * the app builds from `getAppUrl()` and its own routes. `successUrl` is
+   * the app's route of the checkout-return page with the order's token as
+   * the `order` query parameter, and `cancelUrl` is its route of the
+   * checkout page with the token as `canceled`. A payment cannot start
+   * without the hook.
+   */
+  paymentUrls?: (order: Order) => PaymentUrls | Promise<PaymentUrls>;
+
+  /**
    * Starts a payment of an order at the payment vendor and returns the
-   * address to send the shopper to. It appends the vendor's id of the
-   * payment to `urls.successUrl` as `&reference=`.
+   * address to send the shopper to. `urls` is what the app's `paymentUrls`
+   * hook answered. It appends the vendor's id of the payment to
+   * `urls.successUrl` as `&reference=`.
    */
   startPayment?: (order: Order, urls: PaymentUrls) => { url: string } | Promise<{ url: string }>;
 
@@ -122,7 +112,9 @@ export interface StoreOrdersHooks {
 
   /**
    * The confirmation email of a paid order is due. The app sends its own
-   * email template, which holds `OrderConfirmationBody`, with the data. It
+   * email template, which holds `OrderConfirmationBody`, with the data and
+   * the address of the order's confirmation page, which the app builds
+   * from `getAppUrl()`, its route and `data.token`. It
    * is called after the payment is committed, so a throw leaves the order
    * paid and becomes a note on its timeline. With none passed, no
    * confirmation is sent.
@@ -131,7 +123,9 @@ export interface StoreOrdersHooks {
 
   /**
    * The shipping email of a shipment is due. The app sends its own email
-   * template, which holds `OrderShippedBody`, with the data. It is called
+   * template, which holds `OrderShippedBody`, with the data and the address
+   * of the order's confirmation page, built as for the confirmation email.
+   * It is called
    * after the shipment is committed, so a throw leaves the shipment recorded
    * and becomes a note on the order's timeline. With none passed, no
    * shipping email is sent.
@@ -140,13 +134,6 @@ export interface StoreOrdersHooks {
 }
 
 const DEFAULTS: Required<StoreOrdersOptions> = {
-  path: "/orders",
-  checkoutPath: "/checkout",
-  accountPath: "/account/orders",
-  confirmationPath: "/order",
-  cartPath: "/cart",
-  shopPath: "",
-  appUrl: "",
   currency: "USD",
   storeName: "Store",
   supportEmail: "",
@@ -313,6 +300,26 @@ export async function readCartLinesOfTokenAsync(token: string | null): Promise<O
   }
 
   return await hooks.cartLinesOfToken(token);
+}
+
+/**
+ * Where the payment vendor sends the shopper back after an order's payment,
+ * from the app's `paymentUrls` hook. Throws when the app passed none.
+ *
+ * @server
+ * @redirect to=paymentUrlsAsync
+ */
+export function paymentUrls(order: Order): PaymentUrls {
+  throw redirected("paymentUrls");
+}
+
+/** @server */
+export async function paymentUrlsAsync(order: Order): Promise<PaymentUrls> {
+  if (!hooks.paymentUrls) {
+    throw missing("paymentUrls");
+  }
+
+  return await hooks.paymentUrls(order);
 }
 
 /**

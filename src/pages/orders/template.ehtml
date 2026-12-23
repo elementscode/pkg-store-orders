@@ -1,5 +1,5 @@
 import "./style.css";
-import type { OrdersData, OrdersFilter } from "./index";
+import type { OrdersData, OrdersFilter, OrdersLinks } from "./index";
 import { Button, ButtonLink } from "@elements/ui/button";
 import { Input } from "@elements/ui/input";
 import { NativeSelect } from "@elements/ui/native-select";
@@ -15,7 +15,7 @@ import {
   formatDay,
   formatMoney,
   fulfillmentName,
-  listUrl,
+  listQuery,
   paymentName,
 } from "../../models";
 import { FulfillmentBadge, PaymentBadge } from "../../templates/order-status";
@@ -36,13 +36,13 @@ function hasFilter(filter: OrdersFilter): boolean {
   return Object.values(filter).some((value) => value !== "");
 }
 
-/* The address of a page of the list with its filters, so a reload, the back
-   button and a shared link show the same orders. */
-function pageUrl(data: OrdersData, page: number): string {
+/* The link to a page of the list with its filters, so a reload, the back
+   button and a shared link show the same orders. It is a query string,
+   which the browser resolves against the address the page is at. */
+function pageQuery(data: OrdersData, page: number): string {
   const filter = data.filter;
 
-  return listUrl(
-    data.path,
+  return listQuery(
     {
       q: filter.query,
       payment: filter.payment,
@@ -60,17 +60,17 @@ function submitFilters(e: Event): void {
   (e.target as HTMLSelectElement).form?.requestSubmit();
 }
 
-function orderUrl(data: OrdersData, order: OrderSummary): string {
-  return `${data.path}/${order.number}`;
-}
-
 /**
  * The orders of the store, newest first, one page at a time: search by
  * order number, email or name, and filter by payment status, fulfillment
  * status and the day an order was placed. The filters and the page are in
- * the address, and the server reads each page. data is what load() returns.
+ * the address, and the server reads each page. data is what load() returns,
+ * and links is where the app routes the page of one order.
  */
-<Orders (data: OrdersData)>
+<Orders (
+  data: OrdersData,
+  links: OrdersLinks,
+)>
   <div class="store-orders-list stack is-lg">
     <PageHeader
       label="Sales"
@@ -82,7 +82,7 @@ function orderUrl(data: OrdersData, order: OrderSummary): string {
       page={data.page}
       pageSize={data.pageSize}
       total={data.list.total}
-      href={(page: number) => pageUrl(data, page)}
+      href={(page: number) => pageQuery(data, page)}
       filtered={hasFilter(data.filter)}
       paginationLabel="Pages of orders"
       emptyTitle="No orders yet"
@@ -92,7 +92,6 @@ function orderUrl(data: OrdersData, order: OrderSummary): string {
     >
       <ToolbarForm
         slot="toolbar"
-        action={data.path}
         label="Filter orders"
         summary={counted(data.list.total, "order", "orders")}
       >
@@ -142,7 +141,7 @@ function orderUrl(data: OrdersData, order: OrderSummary): string {
         <ButtonLink
           slot="actions"
           variant="ghost"
-          href={data.path}
+          href={listQuery({})}
           disabled={!hasFilter(data.filter)}
         >
           Clear
@@ -166,7 +165,7 @@ function orderUrl(data: OrdersData, order: OrderSummary): string {
           <tbody>
             <tr e:for={order of data.list.orders}>
               <TableCell>
-                <a class="link-action" href={orderUrl(data, order)}>#{order.number}</a>
+                <a class="link-action" href={links.order(order.number)}>#{order.number}</a>
               </TableCell>
               <TableCell>{formatDay(order.placedAt)}</TableCell>
               <TableCell>
@@ -186,7 +185,7 @@ function orderUrl(data: OrdersData, order: OrderSummary): string {
         </table>
       </Table>
 
-      <ButtonLink e:if={hasFilter(data.filter)} slot="empty" href={data.path}>
+      <ButtonLink e:if={hasFilter(data.filter)} slot="empty" href={listQuery({})}>
         Clear the filters
       </ButtonLink>
     </TableFrame>

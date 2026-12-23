@@ -1,5 +1,5 @@
 import "./style.css";
-import type { CheckoutData, CheckoutFields } from "./index";
+import type { CheckoutData, CheckoutFields, CheckoutLinks } from "./index";
 import { redirect } from "@elements/app";
 import { Alert } from "@elements/ui/alert";
 import { Button, ButtonLink } from "@elements/ui/button";
@@ -194,6 +194,7 @@ function place(data: CheckoutData, state: CheckoutState): void {
  */
 <Checkout (
   data: CheckoutData,
+  links: CheckoutLinks,
   private state: CheckoutState = {
     placing: false,
     error: "",
@@ -208,7 +209,7 @@ function place(data: CheckoutData, state: CheckoutState): void {
       description="Add something to your bag, then come back to check out."
     >
       <EmptyContent>
-        <ButtonLink href={data.cartPath} variant="primary">Go to your bag</ButtonLink>
+        <ButtonLink href={links.cart} variant="primary">Go to your bag</ButtonLink>
       </EmptyContent>
     </Empty>
 

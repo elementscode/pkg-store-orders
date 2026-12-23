@@ -234,13 +234,14 @@ test("store orders", () => {
         isTotal: true,
       });
       equal(sent[0].shipTo[0], "Ada Moss");
-      equal(sent[0].url, `https://store.test/order/${order.token}`);
+      equal(sent[0].token, order.token);
 
-      const body = new OrderConfirmationBody({ data: sent[0] }).toHtml();
+      const orderUrl = `https://store.test/t-thanks/${sent[0].token}`;
+      const body = new OrderConfirmationBody({ data: sent[0], orderUrl }).toHtml();
 
+      assert(body.includes(`href='${orderUrl}'`), "the email links to the address the app built");
       assert(body.includes("Stoneware Mug, Moss"), "the email lists the lines");
       assert(body.includes("$76.64"), "the email has the total");
-      assert(body.includes(`https://store.test/order/${order.token}`), "the email links to the order");
       assert(!body.includes("<body"), "the body has no body tag");
     });
 
@@ -336,9 +337,39 @@ test("store orders", () => {
 
       equal(started.url, `https://pay.test/${order.number}`);
       equal(urls, [
-        `https://store.test/checkout/return?order=${order.token}`,
-        `https://store.test/checkout?canceled=${order.token}`,
+        `https://store.test/t-pay/back?order=${order.token}`,
+        `https://store.test/t-pay/form?canceled=${order.token}`,
       ]);
+    });
+
+    test("beginPayment waits for an async paymentUrls hook, and refuses with none", () => {
+      const urls: string[] = [];
+
+      allowAll({
+        paymentUrls: async (order) => {
+          await Promise.resolve();
+
+          return { successUrl: `https://a.test/ok/${order.token}`, cancelUrl: "https://a.test/no" };
+        },
+        startPayment: (order, to) => {
+          urls.push(to.successUrl, to.cancelUrl);
+
+          return { url: "https://pay.test/next" };
+        },
+      });
+
+      const order = makeOrder(makePlace());
+
+      beginPayment(order.id);
+
+      equal(urls, [`https://a.test/ok/${order.token}`, "https://a.test/no"]);
+
+      allowAll({ paymentUrls: undefined, startPayment: () => ({ url: "https://pay.test/next" }) });
+
+      const refused = throws(() => beginPayment(order.id));
+
+      assert(refused instanceof Error, `got ${refused}`);
+      assert((refused as Error).message.includes("pass a paymentUrls function"), `got ${refused}`);
     });
 
     test("confirmReturn records the payment the async confirmPayment hook reports", () => {
@@ -424,7 +455,11 @@ test("store orders", () => {
       const fulfillment = fulfill(order.id, { carrier: Carrier.Ups, trackingNumber: "1Z999" });
       const after = findOrder(order.id);
       const shipping = sent[sent.length - 1];
-      const body = new OrderShippedBody({ data: shipping }).toHtml();
+      const orderUrl = `https://store.test/t-thanks/${shipping.token}`;
+      const body = new OrderShippedBody({ data: shipping, orderUrl }).toHtml();
+
+      equal(shipping.token, order.token);
+      assert(body.includes(`href='${orderUrl}'`), "the email links to the address the app built");
 
       equal(fulfillment.trackingUrl, "https://www.ups.com/track?tracknum=1Z999");
       equal(fulfillment.lines.map((line) => line.quantity).sort(), [1, 2]);

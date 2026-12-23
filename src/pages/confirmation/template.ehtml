@@ -1,5 +1,5 @@
 import "./style.css";
-import type { ConfirmationData } from "./index";
+import type { ConfirmationData, ConfirmationLinks } from "./index";
 import { ButtonLink } from "@elements/ui/button";
 import { CustomerOrder, PaymentStatus, formatDay } from "../../models";
 import { OrderReceipt } from "../../templates/order-receipt";
@@ -36,9 +36,12 @@ function orderLine(order: CustomerOrder): string {
  * The confirmation page of an order, which a guest opens with the link in
  * the confirmation email: the order's number, its items and totals, where
  * it ships, the payment, and each shipment with its tracking number. data
- * is what load() returns.
+ * is what load() returns, and links is where the app routes the shop.
  */
-<Confirmation (data: ConfirmationData)>
+<Confirmation (
+  data: ConfirmationData,
+  links: ConfirmationLinks,
+)>
   <div class="store-orders-confirmation">
     <header class="store-orders-confirmation-head">
       <p class="store-orders-confirmation-number">{orderLine(data.order)}</p>
@@ -49,7 +52,7 @@ function orderLine(order: CustomerOrder): string {
     <OrderReceipt order={data.order} />
 
     <footer class="store-orders-confirmation-foot">
-      <ButtonLink href={data.shopUrl} variant="outline">Continue shopping</ButtonLink>
+      <ButtonLink href={links.shop} variant="outline">Continue shopping</ButtonLink>
       <p e:if={data.supportEmail !== ""} class="store-orders-confirmation-help">
         Questions about your order? Write to
         <a href={`mailto:${data.supportEmail}`}>{data.supportEmail}</a>.

@@ -26,11 +26,18 @@ import { cancelOrder } from "../../services";
 
 export type { CheckoutFields };
 
+/**
+ * The link the checkout page takes from the app: the cart page, where a
+ * shopper with an empty bag is sent. "Continue to payment" sends the
+ * browser to the address the app's startPayment hook returned.
+ */
+export interface CheckoutLinks {
+  cart: string;
+}
+
 /** What the checkout page shows. */
 export interface CheckoutData {
   title: string;
-  checkoutPath: string;
-  cartPath: string;
   currency: string;
 
   /**
@@ -209,8 +216,6 @@ export default function load(req: Request, res: Response): CheckoutData {
 
   return {
     title: "Checkout",
-    checkoutPath: options.checkoutPath,
-    cartPath: options.cartPath,
     currency: options.currency,
     cartToken,
     emailFixed: accountEmail !== null,

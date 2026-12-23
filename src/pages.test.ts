@@ -6,7 +6,15 @@ import { Order } from "./pages/order/template";
 import ordersLoad from "./pages/orders";
 import { Orders } from "./pages/orders/template";
 import { fulfill, refund } from "./services";
-import { allowAll, makeEmail, makeOrder, makePaidOrder, makePlace } from "./test-store";
+import {
+  LINKS,
+  allowAll,
+  makeEmail,
+  makeOrder,
+  makePaidOrder,
+  makePlace,
+  strayAddresses,
+} from "./test-store";
 
 const RESPONSE = {} as unknown as Response;
 
@@ -16,18 +24,20 @@ function request(params: Record<string, string>, query: Record<string, string> =
 }
 
 test("merchant pages", () => {
-  test("the orders page lists the orders a search matches, with links under the path", () => {
-    configure({ path: "/admin/orders" }, { authorize: () => true });
+  test("the orders page lists the orders a search matches, and every link is the app's or a query", () => {
+    allowAll();
 
     const email = makeEmail();
     const order = makeOrder(makePlace(), email);
 
     const data = ordersLoad(request({}, { q: email }), RESPONSE);
-    const page = new Orders({ data }).toHtml();
+    const page = new Orders({ data, links: LINKS }).toHtml();
 
     equal(data.list.total, 1);
     equal(data.filter.query, email);
-    assert(page.includes(`href='/admin/orders/${order.number}'`), "an order links to its page");
+    assert(page.includes(`href='/t-orders/${order.number}'`), "an order links to its page");
+    assert(page.includes("href='?'"), "the filters are cleared with an empty query");
+    equal(strayAddresses(page), []);
     assert(page.includes("Ada Moss"), "the customer is named");
     assert(page.includes("$76.64"), "the total is shown");
     assert(page.includes("Payment pending"), "the payment status is shown");
@@ -69,15 +79,16 @@ test("merchant pages", () => {
   });
 
   test("the orders page says when no order matches, and links to the list with no filter", () => {
-    configure({ path: "/admin/orders" }, { authorize: () => true });
+    allowAll();
 
     const data = ordersLoad(request({}, { q: `nobody.${crypto.randomUUID()}@test.dev` }), RESPONSE);
-    const page = new Orders({ data }).toHtml();
+    const page = new Orders({ data, links: LINKS }).toHtml();
 
     equal(data.list.total, 0);
     assert(page.includes("No orders match"), "the page says nothing matches");
     assert(page.includes("Clear the filters"), "the page offers to clear the filters");
-    assert(page.includes("action='/admin/orders'"), "the filters are sent to the list's path");
+    assert(!page.includes("action="), "the filters are sent to the page's own address");
+    equal(strayAddresses(page), []);
   });
 
   test("the order page shows the lines, the totals, the shipment, the refund and the timeline", () => {
@@ -89,7 +100,7 @@ test("merchant pages", () => {
     refund(paid.id, { amountCents: 500, reason: "Late delivery", restock: false });
 
     const data = orderLoad(request({ number: String(paid.number) }), RESPONSE);
-    const page = new Order({ data }).toHtml();
+    const page = new Order({ data, links: LINKS }).toHtml();
 
     equal(data.title, `Order #${paid.number}`);
     equal(data.canFulfill, true);
@@ -102,6 +113,12 @@ test("merchant pages", () => {
     assert(page.includes("Partially refunded"), "the payment status is shown");
     assert(page.includes("Payment received"), "the timeline has the payment");
     assert(page.includes("12 Kiln Lane"), "the address is shown");
+    assert(page.includes("href='/t-orders'"), "the page links back to the orders");
+    assert(
+      page.includes(`href='/t-orders?q=${encodeURIComponent(paid.email)}'`),
+      "the page links to the customer's orders",
+    );
+    equal(strayAddresses(page), []);
   });
 
   test("the order page leaves out the buttons of actions the hook refuses", () => {
@@ -111,7 +128,7 @@ test("merchant pages", () => {
 
     const order = makeOrder(makePlace());
     const data = orderLoad(request({ number: String(order.number) }), RESPONSE);
-    const page = new Order({ data }).toHtml();
+    const page = new Order({ data, links: LINKS }).toHtml();
 
     equal(data.canFulfill, false);
     equal(data.canRefund, false);

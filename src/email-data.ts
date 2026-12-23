@@ -12,13 +12,6 @@ import {
   carrierName,
 } from "./models";
 
-/* The address of an order's confirmation page, which a guest can open. */
-function confirmationUrl(order: Order): string {
-  const options = storeOrdersOptions();
-
-  return `${options.appUrl}${options.confirmationPath}/${order.token}`;
-}
-
 function lineName(line: OrderLine): string {
   if (line.variantTitle === "") {
     return line.title;
@@ -49,9 +42,10 @@ function totals(order: Order): OrderEmailAmount[] {
 
 /**
  * What the email a customer gets when an order is paid says: what was
- * ordered, what it cost, where it ships, and the address of the
- * confirmation page. The app passes it to `OrderConfirmationBody` inside its
- * own email template, and sends that to `to` with `subject`.
+ * ordered, what it cost and where it ships, with the order's token. The
+ * app passes it to `OrderConfirmationBody` inside its own email template,
+ * with the address of its confirmation page for the token, and sends that
+ * to `to` with `subject`.
  *
  * @server
  */
@@ -71,7 +65,7 @@ export function orderConfirmationData(order: Order): OrderConfirmationData {
     }),
     totals: totals(order),
     shipTo: addressLines(order.shipping),
-    url: confirmationUrl(order),
+    token: order.token,
     supportEmail: options.supportEmail,
   };
 }
@@ -94,8 +88,10 @@ function shippedLines(order: Order, fulfillment: Fulfillment): OrderEmailItem[] 
 /**
  * What the email a customer gets when a shipment is recorded says: what is
  * in it, the carrier, the tracking number, and a tracking link for a carrier
- * whose tracking page is known. The app passes it to `OrderShippedBody`
- * inside its own email template, and sends that to `to` with `subject`.
+ * whose tracking page is known, with the order's token. The app passes it
+ * to `OrderShippedBody` inside its own email template, with the address of
+ * its confirmation page for the token, and sends that to `to` with
+ * `subject`.
  *
  * @server
  */
@@ -116,7 +112,7 @@ export function orderShippedData(order: Order, fulfillment: Fulfillment): OrderS
     lines: shippedLines(order, fulfillment),
     trackingNumber: fulfillment.trackingNumber,
     trackingUrl: fulfillment.trackingUrl,
-    url: confirmationUrl(order),
+    token: order.token,
     supportEmail: options.supportEmail,
   };
 }

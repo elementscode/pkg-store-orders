@@ -1,12 +1,22 @@
 import { Request, Response } from "@elements/app";
-import { allows, authorize, storeOrdersOptions } from "../../configure";
+import { allows, authorize } from "../../configure";
 import { Order, StoreOrdersAction } from "../../models";
 import { findOrderByNumber } from "../../orders";
 
-/** What the page of one order shows. path is where the app routes the merchant pages. */
+/**
+ * The links the page of one order takes from the app: the orders page, and
+ * the orders page searched for a customer's email address, which the app
+ * writes as its route of that page with the address as the `q` query
+ * parameter.
+ */
+export interface OrderLinks {
+  orders: string;
+  ordersOf: (email: string) => string;
+}
+
+/** What the page of one order shows. */
 export interface OrderData {
   title: string;
-  path: string;
   order: Order;
 
   /** Whether the app's authorize hook lets this person record a shipment, and refund. */
@@ -29,7 +39,6 @@ export default function load(req: Request, res: Response): OrderData {
 
   return {
     title: `Order #${order.number}`,
-    path: storeOrdersOptions().path,
     order,
     canFulfill: allows(StoreOrdersAction.Fulfill),
     canRefund: allows(StoreOrdersAction.Refund),

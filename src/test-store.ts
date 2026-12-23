@@ -1,5 +1,5 @@
 import { configure, StoreOrdersHooks } from "./configure";
-import { Address, Order, OrderLineInput, PaidResult, ShippingRate } from "./models";
+import { Address, Order, OrderLineInput, PaidResult, PaymentUrls, ShippingRate } from "./models";
 import { saveShippingRate, saveTaxRate } from "./rates";
 import { placeOrder, recordPayment } from "./services";
 
@@ -122,7 +122,47 @@ export function makePaidOrder(place: Place, email: string = makeEmail()): Order 
   return recordPayment(order.id, paymentOf(order));
 }
 
+/**
+ * The return addresses an app's paymentUrls hook builds, at paths no
+ * package file holds.
+ */
+export function returnUrls(order: Order): PaymentUrls {
+  return {
+    successUrl: `https://store.test/t-pay/back?order=${order.token}`,
+    cancelUrl: `https://store.test/t-pay/form?canceled=${order.token}`,
+  };
+}
+
+/**
+ * The links an app gives the package's pages, with addresses no package
+ * file holds, so a test can tell a link the app gave from one a template
+ * wrote itself.
+ */
+export const LINKS = {
+  order: (number: number) => `/t-orders/${number}`,
+  orders: "/t-orders",
+  ordersOf: (email: string) => `/t-orders?q=${encodeURIComponent(email)}`,
+  cart: "/t-bag",
+  shop: "/t-shop",
+};
+
+/** The link an app gives the checkout-return page. */
+export const RETURN_LINKS = {
+  order: (token: string) => `/t-thanks/${token}`,
+};
+
+/**
+ * Every address a page's html links to or posts to that is not a query
+ * string on the page's own address, a mail link, or a link the test gave.
+ * A carrier's tracking page is outside the app, so it is left out too.
+ */
+export function strayAddresses(page: string): string[] {
+  return [...page.matchAll(/\s(?:href|src|action|formaction)='([^']*)'/g)]
+    .map((found) => found[1])
+    .filter((address) => !/^(\?|mailto:|https:\/\/|\/t-)/.test(address));
+}
+
 /** Sets hooks that allow every action, with any others a test passes. */
 export function allowAll(hooks: StoreOrdersHooks = {}): void {
-  configure({ appUrl: "https://store.test", storeName: "Kiln" }, { authorize: () => true, ...hooks });
+  configure({ storeName: "Kiln" }, { authorize: () => true, paymentUrls: returnUrls, ...hooks });
 }

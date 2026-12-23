@@ -4,12 +4,14 @@ import { CustomerOrder, StoreOrdersAction, customerOrderOf } from "../../models"
 import { findOrderByNumber } from "../../orders";
 import { signedInUserId } from "../account-orders";
 
+/** The link the page of one of the customer's orders takes from the app: the list of their orders. */
+export interface AccountOrderLinks {
+  orders: string;
+}
+
 /** What the page of one of the signed-in customer's orders shows. */
 export interface AccountOrderData {
   title: string;
-
-  /** Where the app routes the list of the customer's orders. */
-  accountPath: string;
   order: CustomerOrder;
   supportEmail: string;
 }
@@ -36,7 +38,6 @@ export default function load(req: Request, res: Response): AccountOrderData {
 
   return {
     title: `Order #${order.number}`,
-    accountPath: options.accountPath,
     order: customerOrderOf(order),
     supportEmail: options.supportEmail,
   };

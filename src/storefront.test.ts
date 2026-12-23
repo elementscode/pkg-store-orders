@@ -33,13 +33,17 @@ import {
   recordPayment,
 } from "./services";
 import {
+  LINKS,
   Place,
+  RETURN_LINKS,
   addressIn,
   makeEmail,
   makeOrder,
   makePaidOrder,
   makePlace,
   paymentOf,
+  returnUrls,
+  strayAddresses,
   twoLines,
 } from "./test-store";
 
@@ -60,9 +64,10 @@ function shop(lines: OrderLineInput[], hooks: StoreOrdersHooks = {}): void {
   cart = token;
 
   configure(
-    { appUrl: "https://store.test", storeName: "Kiln", supportEmail: "help@store.test" },
+    { storeName: "Kiln", supportEmail: "help@store.test" },
     {
       authorize: () => true,
+      paymentUrls: returnUrls,
       cartLines: () => lines,
       cartLinesOfToken: () => lines,
       cartToken: () => token,
@@ -115,7 +120,7 @@ test("storefront", () => {
     shop(twoLines());
 
     const data = checkoutLoad(request({}), RESPONSE);
-    const page = new Checkout({ data }).toHtml();
+    const page = new Checkout({ data, links: LINKS }).toHtml();
 
     equal(data.lines.length, 2);
     equal(data.cartToken, cart);
@@ -132,10 +137,11 @@ test("storefront", () => {
     shop([]);
 
     const data = checkoutLoad(request({}), RESPONSE);
-    const page = new Checkout({ data }).toHtml();
+    const page = new Checkout({ data, links: LINKS }).toHtml();
 
     assert(page.includes("Your bag is empty"), "the page says the cart is empty");
-    assert(page.includes("href='/cart'"), "the page links to the cart");
+    assert(page.includes("href='/t-bag'"), "the page links to the cart");
+    equal(strayAddresses(page), []);
     assert(!page.includes("Continue to payment"), "there is no button");
   });
 
@@ -201,7 +207,7 @@ test("storefront", () => {
     // the page again: the same fields each time.
     const byLink = checkoutLoad(request({}, { canceled: order.token }), RESPONSE);
     const byBack = checkoutLoad(request({}), RESPONSE);
-    const page = new Checkout({ data: byLink }).toHtml();
+    const page = new Checkout({ data: byLink, links: LINKS }).toHtml();
 
     equal(fresh.form.email, "");
     equal(fresh.form.name, "");
@@ -378,7 +384,7 @@ test("storefront", () => {
     checkoutSaveDraft(cart, fieldsFor(place, email));
 
     const data = checkoutLoad(request({}), RESPONSE);
-    const page = new Checkout({ data }).toHtml();
+    const page = new Checkout({ data, links: LINKS }).toHtml();
 
     equal(data.form, fieldsFor(place, email));
     equal(data.quote.shippingRateId, place.express.id);
@@ -632,13 +638,24 @@ test("storefront", () => {
 
     const order = makeOrder(makePlace());
     const failed = checkoutReturnLoad(request({}, { order: order.token, reference: "wrong" }), RESPONSE);
-    const page = new CheckoutReturn({ data: failed }).toHtml();
+    const page = new CheckoutReturn({ data: failed, links: RETURN_LINKS }).toHtml();
 
+    equal(failed.confirmed, false);
     equal(failed.message, "We could not confirm your payment.");
-    equal(failed.orderUrl, `/order/${order.token}`);
+    equal(failed.token, order.token);
     assert(page.includes("We could not confirm your payment."), "the page says so");
-    assert(page.includes(`href='/order/${order.token}'`), "the page links to the order");
+    assert(page.includes(`href='/t-thanks/${order.token}'`), "the page links to the order");
+    equal(strayAddresses(page), []);
     equal(findOrderByToken(order.token).paymentStatus, PaymentStatus.Pending);
+
+    // A payment that is confirmed is recorded, and the app's route is told
+    // so: it redirects to its own confirmation page for the token.
+    const made = checkoutReturnLoad(request({}, { order: order.token, reference: "right" }), RESPONSE);
+
+    equal(made.confirmed, true);
+    equal(made.message, "");
+    equal(made.token, order.token);
+    equal(findOrderByToken(order.token).paymentStatus, PaymentStatus.Paid);
 
     const missing = throws(() => checkoutReturnLoad(request({}, {}), RESPONSE));
 
@@ -653,7 +670,7 @@ test("storefront", () => {
     fulfill(order.id, { carrier: Carrier.Usps, trackingNumber: "9400111", notify: false });
 
     const data = confirmationLoad(request({ token: order.token }), RESPONSE);
-    const page = new Confirmation({ data }).toHtml();
+    const page = new Confirmation({ data, links: LINKS }).toHtml();
     const sent = JSON.stringify(data);
 
     equal(data.title, `Order #${order.number}`);
@@ -665,6 +682,8 @@ test("storefront", () => {
     assert(page.includes("9400111"), "the page has the tracking number");
     assert(page.includes("tools.usps.com"), "the page links to tracking");
     assert(page.includes("help@store.test"), "the page names the support address");
+    assert(page.includes("href='/t-shop'"), "the page links to the shop");
+    equal(strayAddresses(page), []);
     assert(!sent.includes(order.vendorId ?? "pay_"), "the vendor's payment id is not sent");
     assert(!sent.includes("processorFeeCents"), "the processing fee is not sent");
 
@@ -678,7 +697,7 @@ test("storefront", () => {
 
     const order = makeOrder(makePlace());
     const data = confirmationLoad(request({ token: order.token }), RESPONSE);
-    const page = new Confirmation({ data }).toHtml();
+    const page = new Confirmation({ data, links: LINKS }).toHtml();
 
     assert(page.includes("Your order is waiting for payment"), "the page says so");
   });
@@ -700,17 +719,19 @@ test("storefront", () => {
 
     const theirs = makeOrder(place);
     const list = accountOrdersLoad(request({}), RESPONSE);
-    const listPage = new AccountOrders({ data: list }).toHtml();
+    const listPage = new AccountOrders({ data: list, links: LINKS }).toHtml();
     const one = accountOrderLoad(request({ number: String(mine.number) }), RESPONSE);
-    const onePage = new AccountOrder({ data: one }).toHtml();
+    const onePage = new AccountOrder({ data: one, links: LINKS }).toHtml();
     const other = throws(() => accountOrderLoad(request({ number: String(theirs.number) }), RESPONSE));
 
     equal(list.orders.map((order) => order.number), [mine.number]);
-    assert(listPage.includes(`href='/account/orders/${mine.number}'`), "an order links to its page");
+    assert(listPage.includes(`href='/t-orders/${mine.number}'`), "an order links to its page");
+    equal(strayAddresses(listPage), []);
     assert(listPage.includes("$76.64"), "the list has the total");
     assert(onePage.includes(`Order #${mine.number}`), "the page has the number");
     assert(onePage.includes("Serving Bowl"), "the page lists the lines");
-    assert(onePage.includes("href='/account/orders'"), "the page links back to the list");
+    assert(onePage.includes("href='/t-orders'"), "the page links back to the list");
+    equal(strayAddresses(onePage), []);
     assert(other instanceof NotFoundError, `got ${other}`);
   });
 
@@ -737,7 +758,7 @@ test("storefront", () => {
 
     const first = accountOrdersLoad(request({}), RESPONSE);
     const second = accountOrdersLoad(request({}, { page: "2" }), RESPONSE);
-    const firstPage = new AccountOrders({ data: first }).toHtml();
+    const firstPage = new AccountOrders({ data: first, links: LINKS }).toHtml();
     const numbers = [...first.orders, ...second.orders].map((order) => order.number);
 
     equal(first.total - before.total, ACCOUNT_ORDERS_PAGE_SIZE + extra);
@@ -746,7 +767,8 @@ test("storefront", () => {
     equal(second.page, 2);
     equal(new Set(numbers).size, ACCOUNT_ORDERS_PAGE_SIZE + extra);
     assert(first.orders[0].placedAt > second.orders[0].placedAt, "the newest orders are first");
-    assert(firstPage.includes("href='/account/orders?page=2'"), "the page links to the next one");
+    assert(firstPage.includes("href='?page=2'"), "the page links to the next one with a query string");
+    equal(strayAddresses(firstPage), []);
   });
 
   test("the checkout page starts with the address of the customer's latest order", () => {
@@ -790,9 +812,10 @@ test("storefront", () => {
     shop([], { currentUserId: () => crypto.randomUUID() });
 
     const data = accountOrdersLoad(request({}), RESPONSE);
-    const page = new AccountOrders({ data }).toHtml();
+    const page = new AccountOrders({ data, links: LINKS }).toHtml();
 
     assert(page.includes("No orders yet"), "the page says there are none");
-    assert(page.includes("Start shopping"), "the page links to the shop");
+    assert(page.includes("href='/t-shop'"), "the page links to the shop");
+    equal(strayAddresses(page), []);
   });
 });

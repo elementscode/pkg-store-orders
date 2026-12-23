@@ -3,15 +3,17 @@ import { authorize, storeOrdersOptions } from "../../configure";
 import { CustomerOrder, StoreOrdersAction, customerOrderOf } from "../../models";
 import { findOrderByToken } from "../../orders";
 
+/** The link the confirmation page takes from the app: the shop, where "Continue shopping" leads. */
+export interface ConfirmationLinks {
+  shop: string;
+}
+
 /** What the confirmation page of an order shows. */
 export interface ConfirmationData {
   title: string;
   order: CustomerOrder;
   storeName: string;
   supportEmail: string;
-
-  /** Where "Continue shopping" leads. */
-  shopUrl: string;
 }
 
 /**
@@ -33,6 +35,5 @@ export default function load(req: Request, res: Response): ConfirmationData {
     order: customerOrderOf(order),
     storeName: options.storeName,
     supportEmail: options.supportEmail,
-    shopUrl: options.shopPath === "" ? "/" : options.shopPath,
   };
 }

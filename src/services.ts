@@ -10,6 +10,7 @@ import {
   reportPlaced,
   reportRefunded,
   reportShippedEmail,
+  paymentUrls,
   startPayment,
   storeOrdersOptions,
 } from "./configure";
@@ -27,7 +28,6 @@ import {
   OrderLineInput,
   PaidResult,
   PaymentOptions,
-  PaymentUrls,
   PlaceOrderInput,
   Quote,
   Refund,
@@ -506,20 +506,10 @@ export function recordPayment(
   return result.order;
 }
 
-/** Where the payment vendor sends the shopper back after an order's payment. */
-export function paymentUrls(order: Order): PaymentUrls {
-  const options = storeOrdersOptions();
-  const checkout = `${options.appUrl}${options.checkoutPath}`;
-
-  return {
-    successUrl: `${checkout}/return?order=${order.token}`,
-    cancelUrl: `${checkout}?canceled=${order.token}`,
-  };
-}
-
 /**
  * Starts the payment of an order through the app's `startPayment` hook and
- * returns the address to send the shopper to.
+ * returns the address to send the shopper to. The addresses the vendor
+ * sends the shopper back to come from the app's `paymentUrls` hook.
  *
  * @server
  */

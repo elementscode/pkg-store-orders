@@ -27,7 +27,6 @@ export {
   confirmReturn,
   fulfill,
   linkOrdersToUser,
-  paymentUrls,
   placeCartOrder,
   placeOrder,
   recordPayment,

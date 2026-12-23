@@ -11,9 +11,14 @@ function said(data: OrderShippedData): string {
  * The body of the email a customer gets when a shipment is recorded: what
  * is in it, the carrier, the tracking number, and a tracking link for a
  * carrier whose tracking page is known. An app puts it inside its own email
- * template. data is from orderShippedData.
+ * template. data is from orderShippedData. orderUrl is the absolute URL of
+ * the order's confirmation page, which the app builds from getAppUrl(), its
+ * route and data.token.
  */
-<OrderShippedBody (data: OrderShippedData)>
+<OrderShippedBody (
+  data: OrderShippedData,
+  orderUrl: string,
+)>
   <h1>Your order is on its way</h1>
 
   <p>{said(data)}</p>
@@ -28,7 +33,7 @@ function said(data: OrderShippedData): string {
     <a class="button" href={data.trackingUrl}>Track the package</a>
   </p>
 
-  <p><a href={data.url}>View your order</a></p>
+  <p><a href={orderUrl}>View your order</a></p>
 
   <p e:if={data.supportEmail !== ""}>
     Questions about your order? Write to

@@ -1,17 +1,32 @@
-import { NotFoundError, Request, Response, redirect } from "@elements/app";
+import { NotFoundError, Request, Response } from "@elements/app";
 import { authorize, storeOrdersOptions } from "../../configure";
 import { StoreOrdersAction } from "../../models";
 import { confirmReturn } from "../../services";
 
-/** What the page a payment returns to shows when the payment could not be confirmed. */
+/**
+ * The link the checkout-return page takes from the app: the confirmation
+ * page of an order, by the order's token.
+ */
+export interface CheckoutReturnLinks {
+  order: (token: string) => string;
+}
+
+/**
+ * What the page a payment returns to found. The app's route reads
+ * `confirmed`: when it is true the route redirects to its confirmation page
+ * for `token`, and when it is false it shows the template.
+ */
 export interface CheckoutReturnData {
   title: string;
 
-  /** Why the payment could not be confirmed. Empty when the browser was sent on. */
+  /** Whether the payment was recorded, or had already been. */
+  confirmed: boolean;
+
+  /** Why the payment could not be confirmed. Empty when it was. */
   message: string;
 
-  /** The address of the order's confirmation page. */
-  orderUrl: string;
+  /** The order's token, which the app joins to its route of the confirmation page. */
+  token: string;
   supportEmail: string;
 }
 
@@ -40,9 +55,10 @@ function referenceOf(query: Request["query"]): string {
  * Loads the page the payment vendor sends the shopper back to. It reads the
  * order's token from the `order` query parameter and the vendor's id of the
  * payment from `reference` (or `session_id`, `payment_intent`, `payment`,
- * `ref`, `id`), records the payment through confirmReturn, and redirects to
- * the confirmation page. When the payment cannot be confirmed it returns
- * the reason for the template to show.
+ * `ref`, `id`) and records the payment through confirmReturn. It redirects
+ * nowhere: it returns `confirmed` and the order's `token`, and the app's
+ * route redirects to its own confirmation page. When the payment cannot be
+ * confirmed it returns the reason for the template to show.
  *
  * @server
  */
@@ -58,8 +74,9 @@ export default function load(req: Request, res: Response): CheckoutReturnData {
 
   const data: CheckoutReturnData = {
     title: "Confirming your payment",
+    confirmed: true,
     message: "",
-    orderUrl: `${options.confirmationPath}/${token}`,
+    token,
     supportEmail: options.supportEmail,
   };
 
@@ -70,12 +87,9 @@ export default function load(req: Request, res: Response): CheckoutReturnData {
       throw error;
     }
 
+    data.confirmed = false;
     data.message = "We could not confirm your payment.";
-
-    return data;
   }
-
-  redirect(data.orderUrl);
 
   return data;
 }

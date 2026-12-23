@@ -1,5 +1,5 @@
 import { Request, Response } from "@elements/app";
-import { authorize, storeOrdersOptions } from "../../configure";
+import { authorize } from "../../configure";
 import {
   FulfillmentStatus,
   OrderList,
@@ -22,10 +22,18 @@ export interface OrdersFilter {
   toDay: string;
 }
 
-/** What the orders page shows. path is where the app routes the merchant pages. */
+/**
+ * The link the orders page takes from the app: the page of one order, by
+ * its number. The filters and the page number are a query string on the
+ * page's own address, so they need no link.
+ */
+export interface OrdersLinks {
+  order: (number: number) => string;
+}
+
+/** What the orders page shows. */
 export interface OrdersData {
   title: string;
-  path: string;
   filter: OrdersFilter;
   page: number;
   pageSize: number;
@@ -99,7 +107,6 @@ export default function load(req: Request, res: Response): OrdersData {
 
   return {
     title: "Orders",
-    path: storeOrdersOptions().path,
     filter,
     page,
     pageSize: ORDERS_PAGE_SIZE,

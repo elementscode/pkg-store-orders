@@ -5,7 +5,7 @@ import {
   PaymentStatus,
   addressLines,
   chosenRateId,
-  listUrl,
+  listQuery,
 } from "./models";
 import { customers, lineFacts, listOrders, orderFacts, ordersOfUser } from "./orders";
 import {
@@ -182,11 +182,11 @@ test("lists", () => {
     equal(address.country, "US");
   });
 
-  test("listUrl leaves out an empty filter and the first page's number", () => {
-    equal(listUrl("/orders", { q: "", payment: "" }), "/orders");
-    equal(listUrl("/orders", { q: "ada m", payment: "paid" }), "/orders?q=ada+m&payment=paid");
-    equal(listUrl("/orders", { q: "", payment: "paid" }, 3), "/orders?payment=paid&page=3");
-    equal(listUrl("/orders", {}, 2), "/orders?page=2");
+  test("listQuery is a query string that leaves out an empty filter and the first page's number", () => {
+    equal(listQuery({ q: "", payment: "" }), "?");
+    equal(listQuery({ q: "ada m", payment: "paid" }), "?q=ada+m&payment=paid");
+    equal(listQuery({ q: "", payment: "paid" }, 3), "?payment=paid&page=3");
+    equal(listQuery({}, 2), "?page=2");
   });
 
   test("orderFacts and lineFacts are plain rows of the days asked for", () => {

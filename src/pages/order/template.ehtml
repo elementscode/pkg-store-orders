@@ -1,5 +1,5 @@
 import "./style.css";
-import type { OrderData } from "./index";
+import type { OrderData, OrderLinks } from "./index";
 import { Button } from "@elements/ui/button";
 import { Card, CardContent } from "@elements/ui/card";
 import { Checkbox } from "@elements/ui/checkbox";
@@ -324,10 +324,6 @@ function refundNote(order: Order, refund: Refund): string {
   return parts.filter((part) => part !== "").join(". ");
 }
 
-function customerUrl(data: OrderData): string {
-  return `${data.path}?q=${encodeURIComponent(data.order.email)}`;
-}
-
 function eventNote(event: OrderEvent): string {
   return event.note ?? "";
 }
@@ -342,10 +338,12 @@ function timeline(order: Order): OrderEvent[] {
  * addresses, the payment, each shipment and refund, and the timeline. The
  * Fulfill dialog records a shipment with a carrier and a tracking number.
  * The Refund dialog refunds units of lines or an amount, with a reason and
- * whether the units go back into stock. data is what load() returns.
+ * whether the units go back into stock. data is what load() returns, and
+ * links is where the app routes the orders page.
  */
 <Order (
   data: OrderData,
+  links: OrderLinks,
   private state: OrderState = blankState(),
 )>
   <div class="store-orders-order stack is-lg">
@@ -353,7 +351,7 @@ function timeline(order: Order): OrderEvent[] {
       label="Order"
       title={data.title}
       description={placedLine(data.order)}
-      backHref={data.path}
+      backHref={links.orders}
       backText="Orders"
     >
       <PaymentBadge
@@ -504,7 +502,7 @@ function timeline(order: Order): OrderEvent[] {
               <DetailItem
                 label="Orders"
                 value="Every order of this customer"
-                href={customerUrl(data)}
+                href={links.ordersOf(data.order.email)}
               />
             </DetailList>
           </CardContent>

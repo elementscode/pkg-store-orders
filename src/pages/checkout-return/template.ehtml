@@ -1,5 +1,5 @@
 import "./style.css";
-import type { CheckoutReturnData } from "./index";
+import type { CheckoutReturnData, CheckoutReturnLinks } from "./index";
 import { ButtonLink } from "@elements/ui/button";
 
 function heading(data: CheckoutReturnData): string {
@@ -13,10 +13,13 @@ function heading(data: CheckoutReturnData): string {
 /**
  * What the shopper sees when the payment vendor sends them back and the
  * payment could not be confirmed. A confirmed payment never shows this
- * page: load() redirects to the confirmation page. data is what load()
- * returns.
+ * page: the app's route redirects to its confirmation page. data is what
+ * load() returns, and links is where the app routes that page.
  */
-<CheckoutReturn (data: CheckoutReturnData)>
+<CheckoutReturn (
+  data: CheckoutReturnData,
+  links: CheckoutReturnLinks,
+)>
   <div class="store-orders-return">
     <h1 class="store-orders-return-heading">{heading(data)}</h1>
 
@@ -29,6 +32,6 @@ function heading(data: CheckoutReturnData): string {
       <a href={`mailto:${data.supportEmail}`}>{data.supportEmail}</a>.
     </p>
 
-    <ButtonLink href={data.orderUrl} variant="primary">View your order</ButtonLink>
+    <ButtonLink href={links.order(data.token)} variant="primary">View your order</ButtonLink>
   </div>
 </CheckoutReturn>

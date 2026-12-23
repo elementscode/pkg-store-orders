@@ -28,29 +28,23 @@ schema.
 
 ```jsoc config.jsoc
 storeOrders: {
-  path: "/b/orders",
-  checkoutPath: "/checkout",
-  accountPath: "/account/orders",
-  confirmationPath: "/order",
-  cartPath: "/cart",
-  shopPath: "",
-  appUrl: env("APP_URL", "http://localhost:4200"),
   currency: "USD",
   storeName: "Store",
   supportEmail: "hello@store.test",
 },
 ```
 
-`appUrl` starts the links in the two emails and the addresses a payment
-returns to. Development runs on the second argument of `env()`, the local
-address of the app. Production needs `APP_URL` set to the site's public
-address with no slash at its end, such as `https://store.example`. No key
-is a secret. The other keys are paths, the currency, and the store's name
-and support address as the emails print them.
+No key is a secret, and no key holds a path or the app's address. The keys
+are the currency, and the store's name and support address as the emails
+print them. The app's `index.ts` routes each page, each wrapper page gives
+the package's template its links, and the app builds each absolute URL (a
+link in an email, an address a payment returns to) from `getAppUrl()` of
+`@elements/app` and its own route.
 
 ### Setup
 
 ```ts setup/packages.ts
+import { getAppUrl } from "@elements/app";
 import config from "#config";
 import * as email from "@elements/email";
 import * as storeOrders from "@elements/store-orders";
@@ -78,7 +72,8 @@ import {
 // entry in reverse and puts the units back. The two emails are sent after
 // the payment or the shipment is committed. onFulfilled is not passed: a
 // shipment changes no stock and no books, because both moved when the
-// order was paid.
+// order was paid. The app builds each absolute URL from getAppUrl() and
+// the paths of its own routes in index.ts.
 storeOrders.configure(config.storeOrders, {
   authorize: authorizeOrders,
   currentUserId,
@@ -86,6 +81,12 @@ storeOrders.configure(config.storeOrders, {
   cartLines,
   cartToken,
   cartLinesOfToken,
+  paymentUrls: (order) => {
+    return {
+      successUrl: `${getAppUrl()}/checkout/return?order=${order.token}`,
+      cancelUrl: `${getAppUrl()}/checkout?canceled=${order.token}`,
+    };
+  },
   startPayment,
   confirmPayment,
   refundPayment,
@@ -97,7 +98,11 @@ storeOrders.configure(config.storeOrders, {
     email.send({
       to: data.to,
       subject: data.subject,
-      body: new OrderConfirmationEmail({ layout: email.layoutData(), data }),
+      body: new OrderConfirmationEmail({
+        layout: email.layoutData(),
+        data,
+        orderUrl: `${getAppUrl()}/order/${data.token}`,
+      }),
       kind: "transactional",
       userId: data.userId ?? undefined,
       idempotencyKey: `store-order-confirmation:${data.orderId}`,
@@ -107,7 +112,11 @@ storeOrders.configure(config.storeOrders, {
     email.send({
       to: data.to,
       subject: data.subject,
-      body: new OrderShippedEmail({ layout: email.layoutData(), data }),
+      body: new OrderShippedEmail({
+        layout: email.layoutData(),
+        data,
+        orderUrl: `${getAppUrl()}/order/${data.token}`,
+      }),
       kind: "transactional",
       userId: data.userId ?? undefined,
       idempotencyKey: `store-order-shipped:${data.fulfillmentId}`,
@@ -117,7 +126,7 @@ storeOrders.configure(config.storeOrders, {
 ```
 
 The checkout needs `cartLines`, `cartToken`, `cartLinesOfToken`,
-`startPayment` and `confirmPayment`. Each hook the app passes is shown under
+`paymentUrls`, `startPayment` and `confirmPayment`. Each hook the app passes is shown under
 "Hooks" below.
 
 The `authorize` hook returns `true` to allow an action. The store scaffold keeps
@@ -173,8 +182,9 @@ in and `ForbiddenError` when a role is missing.
 
 ### Routes
 
-The checkout, the confirmation page and a customer's orders are on the
-customer site. The merchant's pages are under `/b`.
+The app's `index.ts` decides every path. In the store scaffold the
+checkout, the confirmation page and a customer's orders are on the customer
+site, and the merchant's pages are under `/b`.
 
 ```ts index.ts
 import checkout from "#app/pages/checkout/form";
@@ -201,7 +211,9 @@ app.route("/b/settings/tax", taxRates);
 ```
 
 Each route is a wrapper page of two files. The wrapper calls the package's
-`load` and puts the package's template in the app's layout:
+`load`, puts the package's template in the app's layout and gives the
+template its `links`, which is required, so a wrapper that leaves a link out
+does not compile:
 
 ```ts app/pages/checkout/form/index.ts
 import { Request, Response } from "@elements/app";
@@ -237,7 +249,7 @@ import { PublicLayout } from "#app/shared/templates/public-layout";
   <body>
     <PublicLayout {frame}>
       <div class="page-shell shop-page">
-        <Checkout {data} />
+        <Checkout {data} links={{ cart: "/cart" }} />
       </div>
     </PublicLayout>
   </body>
@@ -263,8 +275,66 @@ export default function route(req: Request, res: Response) {
 }
 ```
 
-The other wrappers have the same two files with the folder, tag and data
-type of their row in the Pages table.
+The other wrappers have the same two files with the folder, tag, data type
+and links type of their row in the Pages table. The store scaffold writes:
+
+```ehtml The links of each wrapper
+<Orders {data} links={{ order: (number) => `/b/orders/${number}` }} />
+
+<Order
+  {data}
+  links={{
+    orders: "/b/orders",
+    ordersOf: (email) => `/b/orders?q=${encodeURIComponent(email)}`,
+  }}
+/>
+
+<Customers {data} links={{ ordersOf: (email) => `/b/orders?q=${encodeURIComponent(email)}` }} />
+
+<Confirmation {data} links={{ shop: "/collections/all" }} />
+
+<AccountOrders
+  {data}
+  links={{
+    order: (number) => `/account/orders/${number}`,
+    shop: "/collections/all",
+  }}
+/>
+
+<AccountOrder {data} links={{ orders: "/account/orders" }} />
+
+<CheckoutReturn {data} links={{ order: (token) => `/order/${token}` }} />
+```
+
+`<ShippingRates>` and `<TaxRates>` link to no other page and take `data`
+alone.
+
+The page a payment returns to redirects in the app's route, because the
+app knows where its confirmation page is. The package's `load` records the
+payment and returns `confirmed` and the order's `token`:
+
+```ts app/pages/checkout/return/index.ts
+import { Request, Response, redirect } from "@elements/app";
+import load from "@elements/store-orders/pages/checkout-return";
+import { frameFor } from "#app/shared/frame-for";
+import html from "./template";
+
+/* Where the payment vendor sends the shopper back to. */
+export default function route(req: Request, res: Response) {
+  const data = load(req, res);
+
+  if (data.confirmed) {
+    redirect(`/order/${data.token}`);
+
+    return;
+  }
+
+  return new html({
+    data,
+    frame: frameFor(req),
+  });
+}
+```
 
 ### Menu
 
@@ -299,9 +369,11 @@ import * as payment from "./payment";
 import type { PaymentOrder } from "./payment";
 ```
 
-**Payment, through `startPayment`, `confirmPayment` and `refundPayment`.**
-The package takes no payment and has no payment page. The app supplies the
-three hooks. In the store scaffold they call `app/shared/payment.ts`, which pays
+**Payment, through `paymentUrls`, `startPayment`, `confirmPayment` and
+`refundPayment`.** The package takes no payment and has no payment page. The
+app supplies the four hooks. `paymentUrls`, in the `configure` call above,
+returns the two absolute URLs the payment vendor sends the shopper back
+to, and `startPayment` is given them as `urls`. The other three are below. In the store scaffold they call `app/shared/payment.ts`, which pays
 through Stripe Checkout when `STRIPE_SECRET_KEY` is set and through the
 app's own test payment page at `/checkout/test-payment` when it is not, so
 the app takes an order in development with no key:
@@ -440,20 +512,22 @@ import { OrderConfirmationBody } from "@elements/store-orders/emails/order-confi
 
 /**
  * The email a customer gets when their order is paid: its lines, its
- * totals and where it ships.
+ * totals and where it ships. orderUrl is the absolute URL of the order's
+ * confirmation page.
  *
  * @email
  */
 <html lang="en" (
   layout: LayoutData,
   data: OrderConfirmationData,
+  orderUrl: string,
 )>
   <head>
     <title>{data.subject}</title>
   </head>
   <body class="email order-confirmation">
     <Layout data={layout}>
-      <OrderConfirmationBody {data} />
+      <OrderConfirmationBody {data} {orderUrl} />
     </Layout>
   </body>
 </html>
@@ -538,20 +612,13 @@ called in the app's `setup/packages.ts`. "Integration" above shows the call.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `path` | `"/orders"` | Where the app routes the merchant pages. An order is at `${path}/:number`. |
-| `checkoutPath` | `"/checkout"` | The checkout page. A payment returns to `${checkoutPath}/return`. |
-| `accountPath` | `"/account/orders"` | The signed-in customer's orders. One order is at `${accountPath}/:number`. |
-| `confirmationPath` | `"/order"` | The confirmation page of an order is `${confirmationPath}/:token`. |
-| `cartPath` | `"/cart"` | The link an empty checkout shows. |
-| `shopPath` | `""` | The link "Continue shopping" follows. Empty is `/`. |
-| `appUrl` | `""` | The app's address with no slash at its end. Links in emails and the payment return addresses start with it. |
 | `currency` | `"USD"` | The currency of every order. |
 | `storeName` | `"Store"` | The store's name in emails. |
 | `supportEmail` | `""` | The address a customer writes to. Empty names none. |
 
-`path` and `confirmationPath` are different paths, because an order's page
-for the merchant is `${path}/:number` and its confirmation page is
-`${confirmationPath}/:token`.
+No option is a path or an address. An order has two pages: the merchant's
+page, which reads `params.number`, and the confirmation page, which reads
+`params.token`, so an app routes them at two different paths.
 
 ## Hooks
 
@@ -572,7 +639,8 @@ write too.
 | `cartLines` | `(req: Request) => OrderLineInput[] \| Promise<OrderLineInput[]>` | By the checkout page's `load`. |
 | `cartLinesOfToken` | `(token: string \| null) => OrderLineInput[] \| Promise<OrderLineInput[]>` | By the checkout page's `@rpc` functions, which have no request to read a cookie from. |
 | `cartToken` | `(req: Request) => string \| null \| Promise<string \| null>` | By the checkout page's `load`, for `data.cartToken`. An app with no such hook sets `data.cartToken` after `load` returns. |
-| `startPayment` | `(order: Order, urls: PaymentUrls) => { url: string } \| Promise<{ url: string }>` | By `beginPayment`. It returns the payment page's address, and has the vendor add its id of the payment to `urls.successUrl` as `&reference=`. |
+| `paymentUrls` | `(order: Order) => PaymentUrls \| Promise<PaymentUrls>` | By `beginPayment`, before `startPayment`. It returns the two absolute URLs the payment vendor sends the shopper back to, which the app builds from `getAppUrl()` and its own routes. With no hook a payment cannot start. |
+| `startPayment` | `(order: Order, urls: PaymentUrls) => { url: string } \| Promise<{ url: string }>` | By `beginPayment`, with what `paymentUrls` returned. It returns the payment page's address, and has the vendor add its id of the payment to `urls.successUrl` as `&reference=`. |
 | `confirmPayment` | `(vendorId: string, order: Order) => PaidResult \| Promise<PaidResult>` | By `confirmReturn`, with the order the shopper returned for, so the hook can refuse a payment made for another order. |
 | `refundPayment` | `(order: Order, amountCents: number) => RefundResult \| Promise<RefundResult>` | By `refund`, before the refund is written. With no hook the refund is only recorded. |
 | `onPlaced` | `(order: Order, context: { cartToken: string \| null }) => unknown` | Inside `placeOrder`'s transaction. A throw refuses the order and nothing is written. |
@@ -580,8 +648,8 @@ write too.
 | `onFulfilled` | `(fulfillment: Fulfillment, order: Order) => unknown` | Inside `fulfill`'s transaction. |
 | `onRefunded` | `(refund: Refund, order: Order) => unknown` | Inside `refund`'s transaction. `refund.restocked` says whether `refund.lines` go back into stock. |
 | `onCanceled` | `(order: Order) => unknown` | Inside `cancelOrder`'s transaction. |
-| `onConfirmationEmail` | `(data: OrderConfirmationData) => unknown` | After `recordPayment` commits a payment, unless `notify` is false. The app sends its email template that holds `<OrderConfirmationBody>`. With no hook no confirmation is sent. A throw leaves the order paid and becomes a note on the order's timeline. |
-| `onShippedEmail` | `(data: OrderShippedData) => unknown` | After `fulfill` commits a shipment, unless `notify` is false. The app sends its email template that holds `<OrderShippedBody>`. With no hook no shipping email is sent. A throw leaves the shipment recorded and becomes a note on the order's timeline. |
+| `onConfirmationEmail` | `(data: OrderConfirmationData) => unknown` | After `recordPayment` commits a payment, unless `notify` is false. The app sends its email template that holds `<OrderConfirmationBody>`, with the address of its confirmation page for `data.token`. With no hook no confirmation is sent. A throw leaves the order paid and becomes a note on the order's timeline. |
+| `onShippedEmail` | `(data: OrderShippedData) => unknown` | After `fulfill` commits a shipment, unless `notify` is false. The app sends its email template that holds `<OrderShippedBody>`, with the address of its confirmation page for `data.token`. With no hook no shipping email is sent. A throw leaves the shipment recorded and becomes a note on the order's timeline. |
 
 ```ts
 interface PaidResult { paid: boolean; vendor: string; vendorId: string; amountCents: number; feeCents: number; paidAt: Date }
@@ -589,8 +657,13 @@ interface RefundResult { vendorId: string; amountCents: number; feeRefundedCents
 interface PaymentUrls { successUrl: string; cancelUrl: string }
 ```
 
-`successUrl` is `${appUrl}${checkoutPath}/return?order=<token>` and
-`cancelUrl` is `${appUrl}${checkoutPath}?canceled=<token>`.
+The app's `paymentUrls` hook writes both addresses. `successUrl` is the
+app's route of the `checkout-return` page with the order's token as the
+`order` query parameter, and `cancelUrl` is its route of the `checkout` page
+with the token as `canceled`: the two pages' `load` functions read those
+two parameters. With the store scaffold's routes they are
+`${getAppUrl()}/checkout/return?order=<token>` and
+`${getAppUrl()}/checkout?canceled=<token>`.
 
 ## Permissions
 
@@ -639,14 +712,13 @@ pages do.
 | `saveTaxRate(input: TaxRateInput): TaxRate` | Adds a tax rate, or changes the one with the id or the same country and region. |
 | `listTaxRates(): TaxRate[]` | Every tax rate. |
 | `removeTaxRate(id: string): void` | Removes a tax rate. |
-| `paymentUrls(order: Order): PaymentUrls` | The two addresses `startPayment` is given. |
-| `orderConfirmationData(order: Order): OrderConfirmationData` | What the confirmation email of an order says, for `<OrderConfirmationBody>`. |
+| `orderConfirmationData(order: Order): OrderConfirmationData` | What the confirmation email of an order says, for `<OrderConfirmationBody>`. It has the order's `token` and no address. |
 | `orderShippedData(order: Order, fulfillment: Fulfillment): OrderShippedData` | What the shipping email of a shipment says, for `<OrderShippedBody>`. |
 | `customerOrderOf(order: Order): CustomerOrder` | The fields of an order its customer sees. |
 | `refundAmountOf(order: Order, lines: LineQuantity[]): number` | The amounts of the lines plus their tax. |
 | `addressLines(address: Address): string[]` | An address on the lines a label has. The last line is the country's name, "United States"; the data keeps the code. |
 | `chosenRateId(quote: Quote): string` | The shipping rate a checkout shows as chosen after a quote: the one the quote priced, or empty when no rate ships there. |
-| `listUrl(path: string, filters: Record<string, string>, page?: number): string` | The address of one page of a list, with each filter that is set. |
+| `listQuery(filters: Record<string, string>, page?: number): string` | The link to one page of a list: a query string with each filter that is set, such as `?payment=paid&page=3`, which the browser resolves against the address the page is at. With no filter and page 1 it is `?`. |
 | `counted(count: number, one: string, many: string): string` | A count with its noun, "1 order" or "8,928 orders". |
 | `pageNumber(value: unknown): number` | The page a query string asks for, 1 or more. |
 | `lastPage(total: number, pageSize: number): number` | The number of a list's last page, at least 1. |
@@ -660,25 +732,43 @@ order.
 
 Each page is a folder under `src/pages`. `load(req, res)` is imported from
 `@elements/store-orders/pages/<folder>` and the template from
-`@elements/store-orders/pages/<folder>/template`. The template takes one
-attribute, `data`.
+`@elements/store-orders/pages/<folder>/template`. The template takes
+`data`, which is what `load` returns, and `links`, which the app's wrapper
+page writes. Both are required. A page with no links type takes `data`
+alone. The Route column is where the store scaffold routes the page. An app
+routes each page where it wants, with the same params.
 
-| Folder | Tag | Data type | Route | `load` reads |
-|---|---|---|---|---|
-| `orders` | `<Orders>` | `OrdersData` | `${path}` | query `q`, `payment`, `fulfillment`, `from`, `to`, `page` |
-| `order` | `<Order>` | `OrderData` | `${path}/:number` | `params.number` |
-| `customers` | `<Customers>` | `CustomersData` | any path | query `q`, `page`, and the request's path |
-| `shipping-rates` | `<ShippingRates>` | `ShippingRatesData` | any path | |
-| `tax-rates` | `<TaxRates>` | `TaxRatesData` | any path | |
-| `checkout` | `<Checkout>` | `CheckoutData` | `${checkoutPath}` | query `canceled`, the `cartLines`, `cartToken`, `currentUserId` and `currentUserEmail` hooks |
-| `checkout-return` | `<CheckoutReturn>` | `CheckoutReturnData` | `${checkoutPath}/return` | query `order` and `reference` (or `session_id`, `payment_intent`, `payment`, `ref`, `id`) |
-| `confirmation` | `<Confirmation>` | `ConfirmationData` | `${confirmationPath}/:token` | `params.token` |
-| `account-orders` | `<AccountOrders>` | `AccountOrdersData` | `${accountPath}` | query `page`, the `currentUserId` hook |
-| `account-order` | `<AccountOrder>` | `AccountOrderData` | `${accountPath}/:number` | `params.number`, the `currentUserId` hook |
+| Folder | Tag | Data type | Links type | Route | `load` reads |
+|---|---|---|---|---|---|
+| `orders` | `<Orders>` | `OrdersData` | `OrdersLinks` | `/b/orders` | query `q`, `payment`, `fulfillment`, `from`, `to`, `page` |
+| `order` | `<Order>` | `OrderData` | `OrderLinks` | `/b/orders/:number` | `params.number` |
+| `customers` | `<Customers>` | `CustomersData` | `CustomersLinks` | `/b/customers` | query `q`, `page` |
+| `shipping-rates` | `<ShippingRates>` | `ShippingRatesData` | none | `/b/settings/shipping` | |
+| `tax-rates` | `<TaxRates>` | `TaxRatesData` | none | `/b/settings/tax` | |
+| `checkout` | `<Checkout>` | `CheckoutData` | `CheckoutLinks` | `/checkout` | query `canceled`, the `cartLines`, `cartToken`, `currentUserId` and `currentUserEmail` hooks |
+| `checkout-return` | `<CheckoutReturn>` | `CheckoutReturnData` | `CheckoutReturnLinks` | `/checkout/return` | query `order` and `reference` (or `session_id`, `payment_intent`, `payment`, `ref`, `id`) |
+| `confirmation` | `<Confirmation>` | `ConfirmationData` | `ConfirmationLinks` | `/order/:token` | `params.token` |
+| `account-orders` | `<AccountOrders>` | `AccountOrdersData` | `AccountOrdersLinks` | `/account/orders` | query `page`, the `currentUserId` hook |
+| `account-order` | `<AccountOrder>` | `AccountOrderData` | `AccountOrderLinks` | `/account/orders/:number` | `params.number`, the `currentUserId` hook |
 
-An app that routes the `customers` page under `${path}` routes it before
-`${path}/:number`. The routes, the menu entries and a wrapper page are under
-"Integration".
+The page's `index.ts` exports its links type and its data type:
+
+| Links type | Members |
+|---|---|
+| `OrdersLinks` | `order: (number: number) => string` |
+| `OrderLinks` | `orders: string`, `ordersOf: (email: string) => string` (the orders page with the email address as its `q` query parameter) |
+| `CustomersLinks` | `ordersOf: (email: string) => string` |
+| `CheckoutLinks` | `cart: string` |
+| `CheckoutReturnLinks` | `order: (token: string) => string` (the confirmation page of the order with the token) |
+| `ConfirmationLinks` | `shop: string` |
+| `AccountOrdersLinks` | `order: (number: number) => string`, `shop: string` |
+| `AccountOrderLinks` | `orders: string` |
+
+A page writes no other address inside the app. A filter, a search and the
+number of a page are a query string on the address the page is at
+(`?payment=paid&page=2`), which the browser resolves, and a filter form has
+no `action`. A shipment's tracking link is the carrier's own site. The
+routes, the menu entries and the wrapper pages are under "Integration".
 
 The three lists that grow with the store, `orders`, `customers` and
 `account-orders`, read one page of rows and a count from the database. The
@@ -686,9 +776,7 @@ page number and every filter are in the address (`?q=`, `?payment=`,
 `?fulfillment=`, `?from=`, `?to=`, `?page=`), so a filtered page can be
 reloaded, linked and reached with the back button. `orders` shows 50 rows a
 page, `customers` 50 and `account-orders` 20. A page number past the last
-page shows the last page. The `customers` page may be
-routed at any path: its search and its page links use the path of the
-request.
+page shows the last page.
 
 What a shopper enters at checkout is kept by a draft as they move between
 fields, and by the order after "Continue to payment". Neither is kept by the
@@ -714,8 +802,11 @@ draft is deleted when the cart's order is paid. A waiting order is canceled when
 changed address, rate or cart, when its payment cannot be started, and by
 `cancelOrder`.
 
-`checkout-return` redirects to the confirmation page after it records the
-payment. `account-order` answers not found for an order of another user.
+`checkout-return` redirects nowhere. Its `load` records the payment and
+returns `confirmed`, `message` and the order's `token`, and the app's route
+redirects to its own confirmation page when `confirmed` is true, as
+"Integration" shows. When the payment cannot be confirmed, the template
+says so and links to `links.order(data.token)`. `account-order` answers not found for an order of another user.
 The customer pages receive a `CustomerOrder`, which has no payment vendor id,
 no processing fee and no timeline.
 
@@ -732,8 +823,11 @@ no processing fee and no timeline.
 
 The package writes the body of each email and the app sends it. A body is a
 template with no `<html>`, imported from
-`@elements/store-orders/emails/<folder>/template`. It takes one attribute,
-`data`, which the hook is given and which the data function returns.
+`@elements/store-orders/emails/<folder>/template`. It takes two required
+attributes: `data`, which the hook is given and which the data function
+returns, and `orderUrl`, the absolute URL of the order's confirmation page.
+The app builds `orderUrl` from `getAppUrl()`, its route of the confirmation
+page and `data.token`, as the `configure` call under "Integration" shows.
 
 | Folder | Tag | Data | Data function | Hook |
 |---|---|---|---|---|
@@ -741,7 +835,8 @@ template with no `<html>`, imported from
 | `order-shipped` | `<OrderShippedBody>` | `OrderShippedData` | `orderShippedData(order, fulfillment)` | `onShippedEmail` |
 
 Both data types have `to`, `subject`, `orderId`, `userId`, `storeName`,
-`number`, `url` (the confirmation page) and `supportEmail`.
+`number`, `token` (the order's token, which the confirmation page's `load`
+reads from `params.token`) and `supportEmail`.
 `OrderConfirmationData` adds `currency`, `lines`, `totals` and `shipTo`.
 `OrderShippedData` adds `fulfillmentId`, `carrier`, `lines`,
 `trackingNumber` and `trackingUrl`. The two buttons have the class `button`,

@@ -1,5 +1,5 @@
 import { AuthError, Request, Response } from "@elements/app";
-import { authorize, currentUserId, storeOrdersOptions } from "../../configure";
+import { authorize, currentUserId } from "../../configure";
 import { OrderList, OrderSummary, StoreOrdersAction, lastPage, pageNumber } from "../../models";
 import { listOrders } from "../../orders";
 
@@ -18,21 +18,26 @@ export interface AccountOrderRow {
   fulfillmentStatus: OrderSummary["fulfillmentStatus"];
 }
 
+/**
+ * The links the page of the signed-in customer's orders takes from the
+ * app: the page of one of the customer's orders, by its number, and the
+ * shop, where "Start shopping" leads. The page number is a query string on
+ * the page's own address.
+ */
+export interface AccountOrdersLinks {
+  order: (number: number) => string;
+  shop: string;
+}
+
 /** What the page of the signed-in customer's orders shows. */
 export interface AccountOrdersData {
   title: string;
-
-  /** Where the app routes this page. One order is at `${accountPath}/:number`. */
-  accountPath: string;
 
   /** One page of the customer's orders, and how many they have in all. */
   orders: AccountOrderRow[];
   total: number;
   page: number;
   pageSize: number;
-
-  /** Where "Start shopping" leads. */
-  shopUrl: string;
 }
 
 /** The id of the signed-in user. Throws an AuthError when nobody is signed in. */
@@ -66,7 +71,6 @@ function readPage(userId: string, page: number): OrderList {
 export default function load(req: Request, res: Response): AccountOrdersData {
   authorize(StoreOrdersAction.ReadOwn);
 
-  const options = storeOrdersOptions();
   const userId = signedInUserId();
   let page = pageNumber(req.query.page);
   let list = readPage(userId, page);
@@ -92,11 +96,9 @@ export default function load(req: Request, res: Response): AccountOrdersData {
 
   return {
     title: "Your orders",
-    accountPath: options.accountPath,
     orders,
     total: list.total,
     page,
     pageSize: ACCOUNT_ORDERS_PAGE_SIZE,
-    shopUrl: options.shopPath === "" ? "/" : options.shopPath,
   };
 }
