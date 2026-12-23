@@ -1,4 +1,4 @@
-import { db, test, assert, equal, throws } from "@elements/app";
+import { Sql, db, sql, test, assert, equal, throws } from "@elements/app";
 import {
   AddressKind,
   CARRIERS,
@@ -8,7 +8,7 @@ import {
   PAYMENT_STATUSES,
 } from "./models";
 import { saveShippingRate, saveTaxRate } from "./rates";
-import { fulfill } from "./services";
+import { fulfill, refund } from "./services";
 import { allowAll, makeOrder, makePaidOrder, makePlace } from "./test-store";
 
 const EVENT_KINDS = [
@@ -431,5 +431,53 @@ test("schema", () => {
         )
       `;
     }, "rate_basis_points");
+  });
+
+  test("an update of a row of every table of an order sets updatedAt", () => {
+    allowAll();
+
+    const order = makePaidOrder(makePlace());
+    const line = order.lines[0];
+
+    fulfill(order.id, { carrier: Carrier.Ups, lines: [{ lineId: line.id, quantity: 1 }] });
+    refund(order.id, {
+      lines: [{ lineId: order.lines[1].id, quantity: 1 }],
+      reason: "",
+      restock: false,
+    });
+
+    const ofOrder = sql`orderId = ${order.id}`;
+    const ofLine = sql`lineId in (${line.id}, ${order.lines[1].id})`;
+
+    const tables: [string, Sql, Sql][] = [
+      ["addresses", sql`storeOrders.addresses`, ofOrder],
+      ["lines", sql`storeOrders.lines`, ofOrder],
+      ["taxLines", sql`storeOrders.taxLines`, ofOrder],
+      ["fulfillments", sql`storeOrders.fulfillments`, ofOrder],
+      ["fulfillmentLines", sql`storeOrders.fulfillmentLines`, ofLine],
+      ["refunds", sql`storeOrders.refunds`, ofOrder],
+      ["refundLines", sql`storeOrders.refundLines`, ofLine],
+      ["events", sql`storeOrders.events`, ofOrder],
+    ];
+
+    // The update asks for a day in 2001. The trigger writes the time of the
+    // update over it, so a row that still says 2001 has no trigger.
+    for (const [name, table, where] of tables) {
+      const rows = db.query<{ updatedAt: Date; createdAt: Date }>`
+        update ${table}
+        set updatedAt = '2001-01-01T00:00:00Z'
+        where ${where}
+        returning
+          updatedAt,
+          createdAt
+      `.all();
+
+      assert(rows.length > 0, `${name} has a row of the order`);
+
+      for (const row of rows) {
+        assert(row.updatedAt.getFullYear() > 2001, `${name}.updatedAt is set by its trigger`);
+        assert(row.createdAt.getFullYear() > 2001, `${name}.createdAt has a default`);
+      }
+    }
   });
 });

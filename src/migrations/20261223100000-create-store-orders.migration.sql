@@ -149,6 +149,7 @@ create or replace trigger ordersTouchUpdatedAt
 create table if not exists storeOrders.addresses (
   id uuid primary key default uuidGenerateV7(),
   createdAt timestamptz not null default now(),
+  updatedAt timestamptz not null default now(),
   orderId uuid not null references storeOrders.orders (id) on delete cascade,
   kind storeOrders.addressKind not null,
   name text not null check (name <> ''),
@@ -166,12 +167,17 @@ create table if not exists storeOrders.addresses (
   constraint addressesOrderKind unique (orderId, kind)
 );
 
+create or replace trigger addressesTouchUpdatedAt
+  before update on storeOrders.addresses
+  for each row execute function storeOrders.touchUpdatedAt();
+
 -- What was sold and at what price, copied when the order is placed: an
 -- order states what was sold and must read the same after the product is
 -- renamed, repriced or removed from the catalog.
 create table if not exists storeOrders.lines (
   id uuid primary key default uuidGenerateV7(),
   createdAt timestamptz not null default now(),
+  updatedAt timestamptz not null default now(),
   orderId uuid not null references storeOrders.orders (id) on delete cascade,
 
   -- The id of the variant in the app's catalog, such as a
@@ -192,11 +198,16 @@ create table if not exists storeOrders.lines (
 
 create index if not exists linesVariantId on storeOrders.lines (variantId);
 
+create or replace trigger linesTouchUpdatedAt
+  before update on storeOrders.lines
+  for each row execute function storeOrders.touchUpdatedAt();
+
 -- The tax charged on an order, one row per rate, copied with its amount when
 -- the order is placed.
 create table if not exists storeOrders.taxLines (
   id uuid primary key default uuidGenerateV7(),
   createdAt timestamptz not null default now(),
+  updatedAt timestamptz not null default now(),
   orderId uuid not null references storeOrders.orders (id) on delete cascade,
   name text not null check (name <> ''),
   rateBasisPoints integer not null check (rateBasisPoints >= 0 and rateBasisPoints <= 10000),
@@ -205,9 +216,14 @@ create table if not exists storeOrders.taxLines (
 
 create index if not exists taxLinesOrderId on storeOrders.taxLines (orderId);
 
+create or replace trigger taxLinesTouchUpdatedAt
+  before update on storeOrders.taxLines
+  for each row execute function storeOrders.touchUpdatedAt();
+
 create table if not exists storeOrders.fulfillments (
   id uuid primary key default uuidGenerateV7(),
   createdAt timestamptz not null default now(),
+  updatedAt timestamptz not null default now(),
   orderId uuid not null references storeOrders.orders (id) on delete cascade,
   carrier storeOrders.carrier not null,
   trackingNumber text check (trackingNumber <> ''),
@@ -216,8 +232,14 @@ create table if not exists storeOrders.fulfillments (
 
 create index if not exists fulfillmentsOrderId on storeOrders.fulfillments (orderId, shippedAt);
 
+create or replace trigger fulfillmentsTouchUpdatedAt
+  before update on storeOrders.fulfillments
+  for each row execute function storeOrders.touchUpdatedAt();
+
 create table if not exists storeOrders.fulfillmentLines (
   id uuid primary key default uuidGenerateV7(),
+  createdAt timestamptz not null default now(),
+  updatedAt timestamptz not null default now(),
   fulfillmentId uuid not null references storeOrders.fulfillments (id) on delete cascade,
   lineId uuid not null references storeOrders.lines (id) on delete restrict,
   quantity integer not null check (quantity > 0),
@@ -227,9 +249,14 @@ create table if not exists storeOrders.fulfillmentLines (
 
 create index if not exists fulfillmentLinesLineId on storeOrders.fulfillmentLines (lineId);
 
+create or replace trigger fulfillmentLinesTouchUpdatedAt
+  before update on storeOrders.fulfillmentLines
+  for each row execute function storeOrders.touchUpdatedAt();
+
 create table if not exists storeOrders.refunds (
   id uuid primary key default uuidGenerateV7(),
   createdAt timestamptz not null default now(),
+  updatedAt timestamptz not null default now(),
   orderId uuid not null references storeOrders.orders (id) on delete cascade,
   amountCents bigint not null check (amountCents > 0),
   reason text check (reason <> ''),
@@ -252,8 +279,14 @@ create unique index if not exists refundsVendorId
   on storeOrders.refunds (vendorId)
   where vendorId is not null;
 
+create or replace trigger refundsTouchUpdatedAt
+  before update on storeOrders.refunds
+  for each row execute function storeOrders.touchUpdatedAt();
+
 create table if not exists storeOrders.refundLines (
   id uuid primary key default uuidGenerateV7(),
+  createdAt timestamptz not null default now(),
+  updatedAt timestamptz not null default now(),
   refundId uuid not null references storeOrders.refunds (id) on delete cascade,
   lineId uuid not null references storeOrders.lines (id) on delete restrict,
   quantity integer not null check (quantity > 0),
@@ -263,10 +296,15 @@ create table if not exists storeOrders.refundLines (
 
 create index if not exists refundLinesLineId on storeOrders.refundLines (lineId);
 
+create or replace trigger refundLinesTouchUpdatedAt
+  before update on storeOrders.refundLines
+  for each row execute function storeOrders.touchUpdatedAt();
+
 -- The timeline of an order.
 create table if not exists storeOrders.events (
   id uuid primary key default uuidGenerateV7(),
   createdAt timestamptz not null default now(),
+  updatedAt timestamptz not null default now(),
   orderId uuid not null references storeOrders.orders (id) on delete cascade,
   kind storeOrders.orderEventKind not null,
   occurredAt timestamptz not null default now(),
@@ -278,6 +316,10 @@ create table if not exists storeOrders.events (
 );
 
 create index if not exists eventsOrderId on storeOrders.events (orderId, occurredAt, id);
+
+create or replace trigger eventsTouchUpdatedAt
+  before update on storeOrders.events
+  for each row execute function storeOrders.touchUpdatedAt();
 
 -- Refuses a fulfillment line of another order's line, and a quantity that
 -- would ship more of a line than was ordered less what was refunded. It
