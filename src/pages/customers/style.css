@@ -1,0 +1,17 @@
+@layer templates {
+  .store-orders-customers-search {
+    display: flex;
+    gap: var(--space-3);
+    max-width: 32rem;
+  }
+
+  .store-orders-customers-name,
+  .store-orders-customers-email {
+    display: block;
+  }
+
+  .store-orders-customers-email {
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+}

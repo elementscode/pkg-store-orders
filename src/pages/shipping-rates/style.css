@@ -1,0 +1,34 @@
+@layer templates {
+  /* The error keeps its line while it is empty, so the table does not move. */
+  .store-orders-rates-error {
+    min-height: 1.5em;
+    margin: 0;
+  }
+
+  .store-orders-rates-name {
+    min-width: 11rem;
+  }
+
+  .store-orders-rates-countries {
+    min-width: 9rem;
+  }
+
+  .store-orders-rates-money {
+    width: 7.5rem;
+  }
+
+  .store-orders-rates-position {
+    width: 4rem;
+  }
+
+  /* Save and Remove keep their places: Save is as wide as its longer word. */
+  .store-orders-rates-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+
+  .store-orders-rates-actions .button:first-child {
+    min-width: 4rem;
+  }
+}

@@ -1,0 +1,213 @@
+import "./style.css";
+import type { TaxRatesData } from "./index";
+import { Button } from "@elements/ui/button";
+import { Checkbox } from "@elements/ui/checkbox";
+import { Input } from "@elements/ui/input";
+import { NumberInput } from "@elements/ui/number-input";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { TaxRate } from "../../models";
+import { deleteTaxRate, updateTaxRate } from "../../rpc";
+
+/* A rate as its row edits it: the rate as a percent. The row with an empty
+   id is the rate being added. */
+interface RateRow {
+  id: string;
+  country: string;
+  region: string;
+  name: string;
+  percent: number | null;
+  appliesToShipping: boolean;
+}
+
+/* What the page keeps while it is open. busy is the id of the row being saved. */
+interface RatesState {
+  rows: RateRow[];
+  busy: string | null;
+  error: string;
+}
+
+function blankRow(): RateRow {
+  return {
+    id: "",
+    country: "",
+    region: "",
+    name: "",
+    percent: null,
+    appliesToShipping: false,
+  };
+}
+
+function rowOf(rate: TaxRate): RateRow {
+  return {
+    id: rate.id,
+    country: rate.country,
+    region: rate.region ?? "",
+    name: rate.name,
+    percent: rate.rateBasisPoints / 100,
+    appliesToShipping: rate.appliesToShipping,
+  };
+}
+
+/* Every rate as a row, then the row that adds one. */
+function rowsOf(rates: TaxRate[]): RateRow[] {
+  return [...rates.map(rowOf), blankRow()];
+}
+
+function saveLabel(row: RateRow): string {
+  return row.id === "" ? "Add" : "Save";
+}
+
+function save(state: RatesState, row: RateRow): void {
+  if (row.percent === null) {
+    state.error = "Enter the rate as a percent, such as 7.25.";
+
+    return;
+  }
+
+  state.busy = row.id;
+  state.error = "";
+
+  try {
+    const rates = updateTaxRate({
+      id: row.id === "" ? undefined : row.id,
+      country: row.country,
+      region: row.region.trim() === "" ? null : row.region,
+      name: row.name,
+      rateBasisPoints: Math.round(row.percent * 100),
+      appliesToShipping: row.appliesToShipping,
+    });
+
+    state.rows = rowsOf(rates);
+  } catch (e) {
+    state.error = (e as Error).message;
+  }
+
+  state.busy = null;
+}
+
+function remove(state: RatesState, row: RateRow): void {
+  state.busy = row.id;
+  state.error = "";
+
+  try {
+    state.rows = rowsOf(deleteTaxRate(row.id));
+  } catch (e) {
+    state.error = (e as Error).message;
+  }
+
+  state.busy = null;
+}
+
+/**
+ * The tax rates of the store, edited in place: a country, a region code or
+ * none for the whole country, the name an order shows, the rate as a
+ * percent and whether it is charged on shipping too. An order is charged
+ * its country's rate and its region's rate, each as its own line. The last
+ * row adds a rate. data is what load() returns.
+ */
+<TaxRates (
+  data: TaxRatesData,
+  private state: RatesState = { rows: rowsOf(data.rates), busy: null, error: "" },
+)>
+  <div class="store-orders-tax stack is-lg">
+    <header class="stack is-xs">
+      <p class="eyebrow">Settings</p>
+      <h1>Tax rates</h1>
+      <p class="lede">
+        An order is charged the rate of its country and the rate of its region, each on its own line.
+      </p>
+    </header>
+
+    <p class="store-orders-tax-error error" role="alert">{state.error}</p>
+
+    <Table label="Tax rates">
+      <table>
+        <thead>
+          <tr>
+            <TableHead>Country</TableHead>
+            <TableHead>Region</TableHead>
+            <TableHead>Name</TableHead>
+            <TableHead>Rate</TableHead>
+            <TableHead>On shipping</TableHead>
+            <TableHead align="end">
+              <span class="sr-only">Save or remove</span>
+            </TableHead>
+          </tr>
+        </thead>
+        <tbody>
+          <tr e:for={row of state.rows}>
+            <TableCell>
+              <Input
+                value={row.country}
+                size="sm"
+                placeholder="US"
+                maxlength={2}
+                list="store-orders-tax-countries"
+                aria-label="Country, as a two letter code"
+                class="store-orders-tax-code"
+              />
+            </TableCell>
+            <TableCell>
+              <Input
+                value={row.region}
+                size="sm"
+                placeholder="Whole country"
+                aria-label="Region code, or empty for the whole country"
+                class="store-orders-tax-region"
+              />
+            </TableCell>
+            <TableCell>
+              <Input
+                value={row.name}
+                size="sm"
+                placeholder="Sales tax"
+                aria-label="Name"
+                class="store-orders-tax-name"
+              />
+            </TableCell>
+            <TableCell>
+              <NumberInput
+                value={row.percent}
+                min={0}
+                max={100}
+                step={0.01}
+                size="sm"
+                buttons="none"
+                placeholder="7.25"
+                aria-label="Rate, as a percent"
+                class="store-orders-tax-rate"
+              />
+            </TableCell>
+            <TableCell>
+              <Checkbox checked={row.appliesToShipping} aria-label="Charged on shipping" />
+            </TableCell>
+            <TableCell align="end">
+              <div class="store-orders-tax-actions">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={state.busy === row.id}
+                  onclick={() => save(state, row)}
+                >
+                  {saveLabel(row)}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={row.id === "" || state.busy === row.id}
+                  onclick={() => remove(state, row)}
+                >
+                  Remove
+                </Button>
+              </div>
+            </TableCell>
+          </tr>
+        </tbody>
+      </table>
+    </Table>
+
+    <datalist id="store-orders-tax-countries">
+      <option e:for={country of data.countries} value={country.code}>{country.name}</option>
+    </datalist>
+  </div>
+</TaxRates>

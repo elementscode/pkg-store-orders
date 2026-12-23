@@ -1,0 +1,126 @@
+import "./style.css";
+import type { CustomersData } from "./index";
+import { Button } from "@elements/ui/button";
+import { Empty } from "@elements/ui/empty";
+import { Input } from "@elements/ui/input";
+import { Pagination } from "@elements/ui/pagination";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { Customer, formatDay, formatMoney } from "../../models";
+import { searchCustomers } from "../../rpc";
+
+/* What the page keeps while it is open. */
+interface CustomersState {
+  loading: boolean;
+  error: string;
+}
+
+function pageCount(data: CustomersData): number {
+  return Math.max(Math.ceil(data.list.total / data.pageSize), 1);
+}
+
+function countLabel(total: number): string {
+  if (total === 1) {
+    return "1 customer";
+  }
+
+  return `${total.toLocaleString("en-US")} customers`;
+}
+
+/* The orders page, searched for the customer's email address. */
+function ordersUrl(data: CustomersData, customer: Customer): string {
+  return `${data.path}?q=${encodeURIComponent(customer.email)}`;
+}
+
+/* Reads one page of the customers the search matches from the server. */
+function show(data: CustomersData, state: CustomersState, page: number): void {
+  state.loading = true;
+  state.error = "";
+
+  try {
+    data.list = searchCustomers({
+      query: data.query,
+      limit: data.pageSize,
+      offset: (page - 1) * data.pageSize,
+    });
+
+    data.page = page;
+  } catch (e) {
+    state.error = (e as Error).message;
+  }
+
+  state.loading = false;
+}
+
+/**
+ * The customers of the store, worked out from its orders: one row for each
+ * email address with the number of orders, what the paid ones came to less
+ * refunds, and the first and latest order. A row opens the customer's
+ * orders. data is what load() returns.
+ */
+<Customers (
+  data: CustomersData,
+  private state: CustomersState = { loading: false, error: "" },
+)>
+  <div class="store-orders-customers stack is-lg">
+    <header class="stack is-xs">
+      <p class="eyebrow">Sales</p>
+      <h1>Customers</h1>
+      <p class="lede">{countLabel(data.list.total)}</p>
+    </header>
+
+    <form class="store-orders-customers-search" onsubmit={() => show(data, state, 1)}>
+      <Input
+        type="search"
+        name="q"
+        value={data.query}
+        placeholder="Email or name"
+        aria-label="Search customers"
+      />
+      <Button type="submit" variant="primary" loading={state.loading}>Search</Button>
+    </form>
+
+    <p e:if={state.error !== ""} class="error" role="alert">{state.error}</p>
+
+    <Table label="Customers">
+      <table>
+        <thead>
+          <tr>
+            <TableHead>Customer</TableHead>
+            <TableHead align="end">Orders</TableHead>
+            <TableHead align="end">Spent</TableHead>
+            <TableHead>First order</TableHead>
+            <TableHead>Latest order</TableHead>
+          </tr>
+        </thead>
+        <tbody>
+          <tr e:for={customer of data.list.customers} e:key={(each) => each.email}>
+            <TableCell>
+              <a class="link-action store-orders-customers-name" href={ordersUrl(data, customer)}>
+                {customer.name}
+              </a>
+              <span class="store-orders-customers-email">{customer.email}</span>
+            </TableCell>
+            <TableCell align="end">{customer.orders}</TableCell>
+            <TableCell align="end">{formatMoney(customer.spentCents, data.currency)}</TableCell>
+            <TableCell>{formatDay(customer.firstOrderAt)}</TableCell>
+            <TableCell>{formatDay(customer.lastOrderAt)}</TableCell>
+          </tr>
+        </tbody>
+      </table>
+    </Table>
+
+    <Empty
+      e:if={data.list.total === 0}
+      variant="outline"
+      title="No customers match"
+      description="A customer shows here once an order is placed with their email address."
+    />
+
+    <Pagination
+      page={data.page}
+      total={pageCount(data)}
+      label="Pages of customers"
+      onPageChange={(page) => show(data, state, page)}
+    />
+  </div>
+</Customers>
