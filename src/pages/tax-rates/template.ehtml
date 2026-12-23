@@ -268,7 +268,7 @@ function removeNow(state: RatesState, e: MouseEvent, countries: Country[]): void
   <div class="store-orders-tax stack is-lg">
     <PageHeader
       label="Settings"
-      title="Tax rates"
+      title={data.title}
       description="An order is charged the rate of its country and the rate of its region, each on its own line."
     />
 

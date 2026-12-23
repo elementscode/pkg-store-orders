@@ -24,7 +24,7 @@ function ordersUrl(data: CustomersData, customer: Customer): string {
   <div class="store-orders-customers stack is-lg">
     <PageHeader
       label="Sales"
-      title="Customers"
+      title={data.title}
       description="Everyone who has placed an order, by what they have spent."
     />
 

@@ -238,7 +238,7 @@ function removeNow(state: RatesState, e: MouseEvent): void {
   <div class="store-orders-rates stack is-lg">
     <PageHeader
       label="Settings"
-      title="Shipping rates"
+      title={data.title}
       description="A checkout offers the active rates that ship to the address and fit the order's subtotal."
     />
 

@@ -74,7 +74,7 @@ function orderUrl(data: OrdersData, order: OrderSummary): string {
   <div class="store-orders-list stack is-lg">
     <PageHeader
       label="Sales"
-      title="Orders"
+      title={data.title}
       description="Every order of the store, newest first."
     />
 

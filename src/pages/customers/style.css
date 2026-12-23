@@ -1,3 +1,5 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
 @layer templates {
   /* The customer's name over the email address, in one cell. */
   .store-orders-customers-name,
