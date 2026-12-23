@@ -2,8 +2,9 @@ import { ForbiddenError, Request } from "@elements/app";
 import {
   Fulfillment,
   Order,
-  OrderEmail,
+  OrderConfirmationData,
   OrderLineInput,
+  OrderShippedData,
   PaidResult,
   PaymentUrls,
   PlacedContext,
@@ -119,8 +120,23 @@ export interface StoreOrdersHooks {
   /** An unpaid order was canceled. A store releases the stock it held here. */
   onCanceled?: (order: Order) => unknown;
 
-  /** Sends an email. With none passed, the package sends no email. */
-  sendEmail?: (message: OrderEmail) => unknown;
+  /**
+   * The confirmation email of a paid order is due. The app sends its own
+   * email template, which holds `OrderConfirmationBody`, with the data. It
+   * is called after the payment is committed, so a throw leaves the order
+   * paid and becomes a note on its timeline. With none passed, no
+   * confirmation is sent.
+   */
+  onConfirmationEmail?: (data: OrderConfirmationData) => unknown;
+
+  /**
+   * The shipping email of a shipment is due. The app sends its own email
+   * template, which holds `OrderShippedBody`, with the data. It is called
+   * after the shipment is committed, so a throw leaves the shipment recorded
+   * and becomes a note on the order's timeline. With none passed, no
+   * shipping email is sent.
+   */
+  onShippedEmail?: (data: OrderShippedData) => unknown;
 }
 
 const DEFAULTS: Required<StoreOrdersOptions> = {
@@ -450,23 +466,46 @@ export async function reportCanceledAsync(order: Order): Promise<void> {
 }
 
 /**
- * Gives an email to the app's `sendEmail` hook and waits for it. Returns
- * false when the app passed none, so nothing was sent.
+ * Gives the confirmation email's data to the app's `onConfirmationEmail`
+ * hook and waits for it. Returns false when the app passed none, so nothing
+ * was sent.
  *
  * @server
- * @redirect to=sendEmailAsync
+ * @redirect to=reportConfirmationEmailAsync
  */
-export function sendEmail(message: OrderEmail): boolean {
-  throw redirected("sendEmail");
+export function reportConfirmationEmail(data: OrderConfirmationData): boolean {
+  throw redirected("reportConfirmationEmail");
 }
 
 /** @server */
-export async function sendEmailAsync(message: OrderEmail): Promise<boolean> {
-  if (!hooks.sendEmail) {
+export async function reportConfirmationEmailAsync(data: OrderConfirmationData): Promise<boolean> {
+  if (!hooks.onConfirmationEmail) {
     return false;
   }
 
-  await hooks.sendEmail(message);
+  await hooks.onConfirmationEmail(data);
+
+  return true;
+}
+
+/**
+ * Gives the shipping email's data to the app's `onShippedEmail` hook and
+ * waits for it. Returns false when the app passed none, so nothing was sent.
+ *
+ * @server
+ * @redirect to=reportShippedEmailAsync
+ */
+export function reportShippedEmail(data: OrderShippedData): boolean {
+  throw redirected("reportShippedEmail");
+}
+
+/** @server */
+export async function reportShippedEmailAsync(data: OrderShippedData): Promise<boolean> {
+  if (!hooks.onShippedEmail) {
+    return false;
+  }
+
+  await hooks.onShippedEmail(data);
 
   return true;
 }

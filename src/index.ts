@@ -30,4 +30,4 @@ export {
   recordPayment,
   refund,
 } from "./services";
-export { confirmationEmail, shippingEmail } from "./emails";
+export { orderConfirmationData, orderShippedData } from "./email-data";

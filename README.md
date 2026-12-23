@@ -46,12 +46,22 @@ storeOrders.configure(config.storeOrders, {
   onPaid: (order) => inventory.commit(order.id),
   onCanceled: (order) => inventory.release(order.id),
   onRefunded: (refund) => restock(refund),
-  sendEmail: email.send,
+  onConfirmationEmail: (data) => {
+    email({
+      to: data.to,
+      subject: data.subject,
+      body: new OrderConfirmationEmail({ data }),
+    });
+  },
+  onShippedEmail: (data) => {
+    email({ to: data.to, subject: data.subject, body: new OrderShippedEmail({ data }) });
+  },
 });
 ```
 
 `hasRole`, `currentUser`, `linesOfCart`, `payments` and `restock` are the
-app's own functions.
+app's own functions. `OrderConfirmationEmail` and `OrderShippedEmail` are the
+app's own email templates, shown under Emails below.
 
 ## Tables
 
@@ -156,7 +166,8 @@ authorize: (action) => {
 | `onFulfilled` | `(fulfillment: Fulfillment, order: Order) => unknown` | Inside `fulfill`'s transaction. |
 | `onRefunded` | `(refund: Refund, order: Order) => unknown` | Inside `refund`'s transaction. `refund.restocked` says whether `refund.lines` go back into stock. |
 | `onCanceled` | `(order: Order) => unknown` | Inside `cancelOrder`'s transaction. |
-| `sendEmail` | `(message: OrderEmail) => unknown` | After a payment and after a shipment. `OrderEmail` has `to`, `subject`, `html`, `text`, `kind: "transactional"`, `userId?` and `idempotencyKey`, the fields `send` of `@elements/email` takes. With no hook no email is sent. An email that cannot be sent becomes a note on the order's timeline. |
+| `onConfirmationEmail` | `(data: OrderConfirmationData) => unknown` | After `recordPayment` commits a payment, unless `notify` is false. The app sends its email template that holds `<OrderConfirmationBody>`. With no hook no confirmation is sent. A throw leaves the order paid and becomes a note on the order's timeline. |
+| `onShippedEmail` | `(data: OrderShippedData) => unknown` | After `fulfill` commits a shipment, unless `notify` is false. The app sends its email template that holds `<OrderShippedBody>`. With no hook no shipping email is sent. A throw leaves the shipment recorded and becomes a note on the order's timeline. |
 
 ```ts
 interface PaidResult { paid: boolean; reference: string; vendor: string; amountCents: number; feeCents: number; paidAt: Date }
@@ -179,9 +190,9 @@ pages do.
 | `placeOrder(input: PlaceOrderInput): Order` | Writes the order and the `placed` event and calls `onPlaced`, in one transaction. `at` dates a historical order. |
 | `beginPayment(orderId: string): { url: string }` | Calls `startPayment` and returns the payment page's address. |
 | `confirmReturn(token: string, reference: string): Order` | Calls `confirmPayment`, and `recordPayment` when the hook says the payment was made. |
-| `recordPayment(orderId: string, paid: PaidResult, at?: Date, opts?: { notify?: boolean }): Order` | Marks the order paid, adds the event and calls `onPaid` in one transaction, then sends the confirmation email. The same reference a second time changes nothing. An amount that is not the order's total is refused. `notify: false` sends no email. |
+| `recordPayment(orderId: string, paid: PaidResult, at?: Date, opts?: { notify?: boolean }): Order` | Marks the order paid, adds the event and calls `onPaid` in one transaction, then calls `onConfirmationEmail`. The same reference a second time changes nothing. An amount that is not the order's total is refused. `notify: false` sends no email. |
 | `cancelOrder(orderId: string, at?: Date): Order` | Cancels an unpaid order and calls `onCanceled`. |
-| `fulfill(orderId: string, input: FulfillInput): Fulfillment` | Records a shipment and calls `onFulfilled`, then sends the shipping email. With no `lines` it ships every unit left. `shippedAt` dates it, and `notify: false` sends no email. |
+| `fulfill(orderId: string, input: FulfillInput): Fulfillment` | Records a shipment and calls `onFulfilled`, then calls `onShippedEmail`. With no `lines` it ships every unit left. `shippedAt` dates it, and `notify: false` sends no email. |
 | `refund(orderId: string, input: RefundInput): Refund` | Refunds lines or an amount: checks what is left of the payment, calls `refundPayment`, writes the refund and calls `onRefunded`. `at` dates it. |
 | `findOrder(id: string): Order` | The order with an id. |
 | `findOrderByNumber(number: number): Order` | The order with a number. |
@@ -199,8 +210,8 @@ pages do.
 | `listTaxRates(): TaxRate[]` | Every tax rate. |
 | `removeTaxRate(id: string): void` | Removes a tax rate. |
 | `paymentUrls(order: Order): PaymentUrls` | The two addresses `startPayment` is given. |
-| `confirmationEmail(order, options): OrderEmail` | The confirmation email of an order. |
-| `shippingEmail(order, fulfillment, options): OrderEmail` | The shipping email of a shipment. |
+| `orderConfirmationData(order: Order): OrderConfirmationData` | What the confirmation email of an order says, for `<OrderConfirmationBody>`. |
+| `orderShippedData(order: Order, fulfillment: Fulfillment): OrderShippedData` | What the shipping email of a shipment says, for `<OrderShippedBody>`. |
 | `customerOrderOf(order: Order): CustomerOrder` | The fields of an order its customer sees. |
 | `refundAmountOf(order: Order, lines: LineQuantity[]): number` | The amounts of the lines plus their tax. |
 | `addressLines(address: Address): string[]` | An address on the lines a label has. The last line is the country's name, "United States"; the data keeps the code. |
@@ -292,6 +303,44 @@ import { SiteLayout } from "#app/shared/templates/site-layout";
   </body>
 </html>
 ```
+
+## Emails
+
+The package writes the body of each email and the app sends it. A body is a
+template with no `<html>`, imported from
+`@elements/store-orders/emails/<folder>/template`. It takes one attribute,
+`data`, which the hook is given and which the data function returns.
+
+| Folder | Tag | Data | Data function | Hook |
+|---|---|---|---|---|
+| `order-confirmation` | `<OrderConfirmationBody>` | `OrderConfirmationData` | `orderConfirmationData(order)` | `onConfirmationEmail` |
+| `order-shipped` | `<OrderShippedBody>` | `OrderShippedData` | `orderShippedData(order, fulfillment)` | `onShippedEmail` |
+
+Both data types have `to`, `subject`, `orderId`, `userId`, `storeName`,
+`number`, `url` (the confirmation page) and `supportEmail`.
+`OrderConfirmationData` adds `currency`, `lines`, `totals` and `shipTo`.
+`OrderShippedData` adds `fulfillmentId`, `carrier`, `lines`,
+`trackingNumber` and `trackingUrl`. The two buttons have the class `button`,
+which the app's email stylesheet styles.
+
+```ehtml app/emails/order-confirmation/index.ehtml
+import "./style.css";
+import type { OrderConfirmationData } from "@elements/store-orders/models";
+import { OrderConfirmationBody } from "@elements/store-orders/emails/order-confirmation/template";
+
+/** @email */
+<html (data: OrderConfirmationData)>
+  <body class="email order-confirmation">
+    <div class="email-wrap">
+      <OrderConfirmationBody {data} />
+    </div>
+  </body>
+</html>
+```
+
+The hook runs in the request that recorded the payment or the shipment. An
+app that wants the email retried schedules a job in the hook and sends from
+the job.
 
 ## Templates
 

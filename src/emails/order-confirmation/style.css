@@ -1,0 +1,22 @@
+/* Rules of the order confirmation email. A mail program reads no layers and
+   no custom properties, so every value is written out. */
+.store-orders-email-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.store-orders-email-line {
+  padding: 6px 0;
+}
+
+.store-orders-email-total {
+  padding: 4px 0;
+}
+
+.store-orders-email-amount {
+  text-align: right;
+}
+
+.store-orders-email-strong {
+  font-weight: 600;
+}

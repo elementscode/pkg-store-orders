@@ -1,0 +1,55 @@
+import "./style.css";
+import { OrderConfirmationData, formatMoney } from "../../models";
+
+/**
+ * The body of the email a customer gets when an order is paid: what was
+ * ordered, what it cost, where it ships, and a link to the confirmation
+ * page. An app puts it inside its own email template. data is from
+ * orderConfirmationData.
+ */
+<OrderConfirmationBody (data: OrderConfirmationData)>
+  <h1>Thank you for your order</h1>
+
+  <p>{data.storeName} received order #{data.number}. We will email you again when it ships.</p>
+
+  <table class="store-orders-email-table">
+    <tr e:for={line of data.lines}>
+      <td class="store-orders-email-line">{line.name} &times; {line.quantity}</td>
+      <td class="store-orders-email-line store-orders-email-amount">
+        {formatMoney(line.amountCents, data.currency)}
+      </td>
+    </tr>
+  </table>
+
+  <hr />
+
+  <table class="store-orders-email-table">
+    <tr e:for={row of data.totals}>
+      <td class={["store-orders-email-total", row.isTotal && "store-orders-email-strong"]}>
+        {row.label}
+      </td>
+      <td
+        class={[
+          "store-orders-email-total",
+          "store-orders-email-amount",
+          row.isTotal && "store-orders-email-strong",
+        ]}
+      >
+        {formatMoney(row.amountCents, data.currency)}
+      </td>
+    </tr>
+  </table>
+
+  <h2>Ships to</h2>
+
+  <p>
+    <span e:for={line of data.shipTo}>{line}<br /></span>
+  </p>
+
+  <p><a class="button" href={data.url}>View your order</a></p>
+
+  <p e:if={data.supportEmail !== ""}>
+    Questions about your order? Write to
+    <a href={`mailto:${data.supportEmail}`}>{data.supportEmail}</a>.
+  </p>
+</OrderConfirmationBody>

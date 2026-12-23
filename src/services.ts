@@ -4,15 +4,16 @@ import {
   currentUserId,
   refundPayment,
   reportCanceled,
+  reportConfirmationEmail,
   reportFulfilled,
   reportPaid,
   reportPlaced,
   reportRefunded,
-  sendEmail,
+  reportShippedEmail,
   startPayment,
   storeOrdersOptions,
 } from "./configure";
-import { confirmationEmail, shippingEmail } from "./emails";
+import { orderConfirmationData, orderShippedData } from "./email-data";
 import {
   Address,
   AddressKind,
@@ -21,7 +22,6 @@ import {
   FulfillInput,
   LineQuantity,
   Order,
-  OrderEmail,
   OrderEventKind,
   OrderLineInput,
   PaidResult,
@@ -296,25 +296,47 @@ function lockOrder(orderId: string): LockedOrder {
   `.firstOrThrow("No order has that id.");
 }
 
-/* Gives an email to the app's sendEmail hook and writes it on the timeline.
-   An email that cannot be sent must not undo a payment or a shipment that
+/* Writes an email the app's hook sent on the order's timeline. */
+function noteEmailSent(order: Order, what: string, at: Date): void {
+  addEvent(order.id, OrderEventKind.EmailSent, at, null, `${what} sent to ${order.email}`);
+}
+
+/* An email that cannot be sent must not undo a payment or a shipment that
    happened, so its error becomes a note on the order. */
-function sendOrderEmail(order: Order, message: OrderEmail, what: string, at: Date): void {
+function noteEmailFailed(order: Order, what: string, at: Date, error: unknown): void {
+  const reason = (error as Error).message;
+
+  addEvent(order.id, OrderEventKind.Note, at, null, `${what} could not be sent: ${reason}`);
+}
+
+/* Hands the confirmation email of a paid order to the app's
+   `onConfirmationEmail` hook, after the payment is committed. */
+function sendConfirmation(order: Order, at: Date): void {
   try {
-    if (sendEmail(message)) {
-      addEvent(order.id, OrderEventKind.EmailSent, at, null, `${what} sent to ${order.email}`);
+    if (reportConfirmationEmail(orderConfirmationData(order))) {
+      noteEmailSent(order, "Order confirmation", at);
     }
   } catch (error) {
-    const reason = (error as Error).message;
+    noteEmailFailed(order, "Order confirmation", at, error);
+  }
+}
 
-    addEvent(order.id, OrderEventKind.Note, at, null, `${what} could not be sent: ${reason}`);
+/* Hands the shipping email of a shipment to the app's `onShippedEmail`
+   hook, after the shipment is committed. */
+function sendShipped(order: Order, fulfillment: Fulfillment, at: Date): void {
+  try {
+    if (reportShippedEmail(orderShippedData(order, fulfillment))) {
+      noteEmailSent(order, "Shipping confirmation", at);
+    }
+  } catch (error) {
+    noteEmailFailed(order, "Shipping confirmation", at, error);
   }
 }
 
 /**
  * Records that an order was paid. In one transaction it writes the payment
  * on the order, adds the paid event and calls the app's `onPaid` hook. It
- * then sends the confirmation email through the `sendEmail` hook, unless
+ * then hands the confirmation email to the `onConfirmationEmail` hook, unless
  * `opts.notify` is false. A second call with the same reference changes
  * nothing and sends nothing. A payment whose amount is not the order's total
  * is refused. at is when it was paid, for a seed that writes history, and is
@@ -379,9 +401,7 @@ export function recordPayment(
   });
 
   if (result.recorded && opts.notify !== false) {
-    const message = confirmationEmail(result.order, storeOrdersOptions());
-
-    sendOrderEmail(result.order, message, "Order confirmation", paidAt);
+    sendConfirmation(result.order, paidAt);
   }
 
   return result.order;
@@ -528,9 +548,9 @@ function insertFulfillmentLines(fulfillmentId: string, lines: LineQuantity[]): v
 /**
  * Records a shipment of an order: the fulfillment with its lines, the
  * fulfilled event, and the app's `onFulfilled` hook, in one transaction.
- * It then sends the shipping email with the tracking number, and a tracking
- * link for a carrier whose tracking page is known, unless `input.notify`
- * is false. With no lines it ships every unit left to ship.
+ * It then hands the shipping email, with the tracking number and a tracking
+ * link for a carrier whose tracking page is known, to the `onShippedEmail`
+ * hook, unless `input.notify` is false. With no lines it ships every unit left to ship.
  *
  * @server
  */
@@ -585,9 +605,7 @@ export function fulfill(orderId: string, input: FulfillInput): Fulfillment {
   });
 
   if (input.notify !== false) {
-    const message = shippingEmail(result.order, result.fulfillment, storeOrdersOptions());
-
-    sendOrderEmail(result.order, message, "Shipping confirmation", shippedAt);
+    sendShipped(result.order, result.fulfillment, shippedAt);
   }
 
   return result.fulfillment;

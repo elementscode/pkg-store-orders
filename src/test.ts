@@ -3,10 +3,13 @@ import {
   Carrier,
   FulfillmentStatus,
   Order,
-  OrderEmail,
+  OrderConfirmationData,
   OrderEventKind,
+  OrderShippedData,
   PaymentStatus,
 } from "./models";
+import { OrderConfirmationBody } from "./emails/order-confirmation/template";
+import { OrderShippedBody } from "./emails/order-shipped/template";
 import { findOrder, findOrderByNumber, findOrderByToken } from "./orders";
 import { quote } from "./rates";
 import {
@@ -199,14 +202,14 @@ test("store orders", () => {
   test("recordPayment", () => {
     test("marks the order paid, adds the event, calls onPaid and sends the confirmation", () => {
       const paid: number[] = [];
-      const sent: OrderEmail[] = [];
+      const sent: OrderConfirmationData[] = [];
 
       allowAll({
         onPaid: (order) => {
           paid.push(order.number);
         },
-        sendEmail: (message) => {
-          sent.push(message);
+        onConfirmationEmail: (data) => {
+          sent.push(data);
         },
       });
 
@@ -223,24 +226,34 @@ test("store orders", () => {
       equal(sent.length, 1);
       equal(sent[0].to, order.email);
       equal(sent[0].subject, `Order #${order.number} confirmed`);
-      equal(sent[0].kind, "transactional");
-      equal(sent[0].idempotencyKey, `store-order-confirmation:${order.id}`);
-      assert(sent[0].html.includes("Stoneware Mug, Moss"), "the email lists the lines");
-      assert(sent[0].html.includes("$76.64"), "the email has the total");
-      assert(sent[0].html.includes(`https://store.test/order/${order.token}`), "the email links to the order");
-      assert(!sent[0].html.includes("<body"), "the email has no body tag");
+      equal(sent[0].orderId, order.id);
+      equal(sent[0].lines[0], { name: "Stoneware Mug, Moss", quantity: 2, amountCents: 3600 });
+      equal(sent[0].totals[sent[0].totals.length - 1], {
+        label: "Total",
+        amountCents: 7664,
+        isTotal: true,
+      });
+      equal(sent[0].shipTo[0], "Ada Moss");
+      equal(sent[0].url, `https://store.test/order/${order.token}`);
+
+      const body = new OrderConfirmationBody({ data: sent[0] }).toHtml();
+
+      assert(body.includes("Stoneware Mug, Moss"), "the email lists the lines");
+      assert(body.includes("$76.64"), "the email has the total");
+      assert(body.includes(`https://store.test/order/${order.token}`), "the email links to the order");
+      assert(!body.includes("<body"), "the body has no body tag");
     });
 
     test("a second call with the same reference changes nothing and sends nothing", () => {
-      const sent: OrderEmail[] = [];
+      const sent: OrderConfirmationData[] = [];
       let paidCalls = 0;
 
       allowAll({
         onPaid: () => {
           paidCalls += 1;
         },
-        sendEmail: (message) => {
-          sent.push(message);
+        onConfirmationEmail: (data) => {
+          sent.push(data);
         },
       });
 
@@ -271,16 +284,16 @@ test("store orders", () => {
     });
 
     test("notify false sends no email, and at is when it was paid", () => {
-      const sent: OrderEmail[] = [];
+      const sent: OrderConfirmationData[] = [];
 
       allowAll({
-        sendEmail: (message) => {
-          sent.push(message);
+        onConfirmationEmail: (data) => {
+          sent.push(data);
         },
       });
 
       const placed = makeOrder(makePlace());
-      const at = new Date("2025-11-03T15:05:00Z");
+      const at =new Date("2025-11-03T15:05:00Z");
       const order = recordPayment(placed.id, paymentOf(placed), at, { notify: false });
 
       equal(sent.length, 0);
@@ -289,7 +302,7 @@ test("store orders", () => {
 
     test("an email that cannot be sent leaves the order paid, with a note", () => {
       allowAll({
-        sendEmail: async () => {
+        onConfirmationEmail: async () => {
           throw new Error("the mail server is down");
         },
       });
@@ -394,15 +407,15 @@ test("store orders", () => {
 
   test("fulfill", () => {
     test("with no lines it ships every unit, and sends the shipping email with a tracking link", () => {
-      const sent: OrderEmail[] = [];
+      const sent: OrderShippedData[] = [];
       const reported: string[] = [];
 
       allowAll({
         onFulfilled: (fulfillment, order) => {
           reported.push(`${fulfillment.lines.length} ${order.fulfillmentStatus}`);
         },
-        sendEmail: (message) => {
-          sent.push(message);
+        onShippedEmail: (data) => {
+          sent.push(data);
         },
       });
 
@@ -411,6 +424,7 @@ test("store orders", () => {
       const fulfillment = fulfill(order.id, { carrier: Carrier.Ups, trackingNumber: "1Z999" });
       const after = findOrder(order.id);
       const shipping = sent[sent.length - 1];
+      const body = new OrderShippedBody({ data: shipping }).toHtml();
 
       equal(fulfillment.trackingUrl, "https://www.ups.com/track?tracknum=1Z999");
       equal(fulfillment.lines.map((line) => line.quantity).sort(), [1, 2]);
@@ -418,9 +432,14 @@ test("store orders", () => {
       equal(after.lines.map((line) => line.openQuantity), [0, 0]);
       equal(reported, ["2 fulfilled"]);
       equal(shipping.subject, `Order #${order.number} has shipped`);
-      assert(shipping.html.includes("1Z999"), "the email has the tracking number");
-      assert(shipping.html.includes("https://www.ups.com/track?tracknum=1Z999"), "the email has the link");
-      equal(shipping.idempotencyKey, `store-order-shipped:${fulfillment.id}`);
+      equal(shipping.to, order.email);
+      equal(shipping.fulfillmentId, fulfillment.id);
+      equal(shipping.carrier, "UPS");
+      equal(shipping.trackingNumber, "1Z999");
+      assert(body.includes("with UPS"), "the email names the carrier");
+      assert(body.includes("Stoneware Mug, Moss x 2"), "the email lists what shipped");
+      assert(body.includes("1Z999"), "the email has the tracking number");
+      assert(body.includes("https://www.ups.com/track?tracknum=1Z999"), "the email has the link");
     });
 
     test("some of the units is a partial fulfillment, and the rest ships later", () => {

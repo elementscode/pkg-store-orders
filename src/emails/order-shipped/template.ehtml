@@ -1,0 +1,37 @@
+import { OrderShippedData } from "../../models";
+
+/* "Kiln shipped these items of order #1001 with UPS." */
+function said(data: OrderShippedData): string {
+  const by = data.carrier === "" ? "" : ` with ${data.carrier}`;
+
+  return `${data.storeName} shipped these items of order #${data.number}${by}.`;
+}
+
+/**
+ * The body of the email a customer gets when a shipment is recorded: what
+ * is in it, the carrier, the tracking number, and a tracking link for a
+ * carrier whose tracking page is known. An app puts it inside its own email
+ * template. data is from orderShippedData.
+ */
+<OrderShippedBody (data: OrderShippedData)>
+  <h1>Your order is on its way</h1>
+
+  <p>{said(data)}</p>
+
+  <ul>
+    <li e:for={line of data.lines}>{`${line.name} x ${line.quantity}`}</li>
+  </ul>
+
+  <p e:if={data.trackingNumber}>Tracking number: {data.trackingNumber}</p>
+
+  <p e:if={data.trackingUrl}>
+    <a class="button" href={data.trackingUrl}>Track the package</a>
+  </p>
+
+  <p><a href={data.url}>View your order</a></p>
+
+  <p e:if={data.supportEmail !== ""}>
+    Questions about your order? Write to
+    <a href={`mailto:${data.supportEmail}`}>{data.supportEmail}</a>.
+  </p>
+</OrderShippedBody>

@@ -431,19 +431,65 @@ export interface PaymentUrls {
   cancelUrl: string;
 }
 
+/** What an email names as shipped, and how many. */
+export interface OrderEmailItem {
+  name: string;
+  quantity: number;
+}
+
+/** A line of the confirmation email: what was bought, how many, and its amount. */
+export interface OrderEmailLine extends OrderEmailItem {
+  amountCents: number;
+}
+
+/** A row of an email's totals. isTotal marks the order's total. */
+export interface OrderEmailAmount {
+  label: string;
+  amountCents: number;
+  isTotal: boolean;
+}
+
 /**
- * An email as the sendEmail hook is given it. The fields are the ones
- * `send` of @elements/email takes, declared here because the package does
- * not import that one. html has no `<html>` or `<body>`.
+ * What the order confirmation email says, from `orderConfirmationData`. The
+ * app sends its own email template, which holds `OrderConfirmationBody`, to
+ * `to` with `subject`. url is the address of the confirmation page.
+ * supportEmail is empty when the store names none.
  */
-export interface OrderEmail {
+export interface OrderConfirmationData {
   to: string;
   subject: string;
-  html: string;
-  text: string;
-  kind: "transactional";
-  userId?: string;
-  idempotencyKey: string;
+  orderId: string;
+  userId: string | null;
+  storeName: string;
+  number: number;
+  currency: string;
+  lines: OrderEmailLine[];
+  totals: OrderEmailAmount[];
+  shipTo: string[];
+  url: string;
+  supportEmail: string;
+}
+
+/**
+ * What the shipping email says, from `orderShippedData`. The app sends its
+ * own email template, which holds `OrderShippedBody`, to `to` with
+ * `subject`. carrier is empty for a carrier the package does not know by
+ * name.
+ */
+export interface OrderShippedData {
+  to: string;
+  subject: string;
+  orderId: string;
+  fulfillmentId: string;
+  userId: string | null;
+  storeName: string;
+  number: number;
+  carrier: string;
+  lines: OrderEmailItem[];
+  trackingNumber: string | null;
+  trackingUrl: string | null;
+  url: string;
+  supportEmail: string;
 }
 
 /** Which orders a list shows. Days are "2026-12-01", and both ends are included. */
