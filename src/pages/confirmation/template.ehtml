@@ -1,0 +1,59 @@
+import "./style.css";
+import type { ConfirmationData } from "./index";
+import { ButtonLink } from "@elements/ui/button";
+import { CustomerOrder, PaymentStatus, formatDay } from "../../models";
+import { OrderReceipt } from "../../templates/order-receipt";
+
+function heading(order: CustomerOrder): string {
+  if (order.canceledAt !== null) {
+    return "This order was canceled";
+  }
+
+  if (order.paymentStatus === PaymentStatus.Pending) {
+    return "Your order is waiting for payment";
+  }
+
+  return "Thank you for your order";
+}
+
+function lede(order: CustomerOrder): string {
+  if (order.canceledAt !== null) {
+    return "You were not charged.";
+  }
+
+  if (order.paymentStatus === PaymentStatus.Pending) {
+    return "It will show as paid here once the payment goes through.";
+  }
+
+  return `A confirmation is on its way to ${order.email}.`;
+}
+
+function orderLine(order: CustomerOrder): string {
+  return `Order #${order.number} · ${formatDay(order.placedAt)}`;
+}
+
+/**
+ * The confirmation page of an order, which a guest opens with the link in
+ * the confirmation email: the order's number, its items and totals, where
+ * it ships, the payment, and each shipment with its tracking number. data
+ * is what load() returns.
+ */
+<Confirmation (data: ConfirmationData)>
+  <div class="store-orders-confirmation">
+    <header class="store-orders-confirmation-head">
+      <p class="store-orders-confirmation-number">{orderLine(data.order)}</p>
+      <h1 class="store-orders-confirmation-heading">{heading(data.order)}</h1>
+      <p class="store-orders-confirmation-lede">{lede(data.order)}</p>
+    </header>
+
+    <OrderReceipt order={data.order} />
+
+    <footer class="store-orders-confirmation-foot">
+      <ButtonLink href={data.shopUrl} variant="outline">Continue shopping</ButtonLink>
+      <p e:if={data.supportEmail !== ""} class="store-orders-confirmation-help">
+        Questions about your order? Write to
+        <a href={`mailto:${data.supportEmail}`}>{data.supportEmail}</a>.
+      </p>
+    </footer>
+  </div>
+</Confirmation>

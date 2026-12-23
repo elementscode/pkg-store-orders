@@ -1,0 +1,52 @@
+@layer templates {
+  .store-orders-confirmation {
+    display: grid;
+    gap: var(--space-12);
+    width: 100%;
+    max-width: 64rem;
+    margin-inline: auto;
+  }
+
+  .store-orders-confirmation-head {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .store-orders-confirmation-number {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: var(--tracking-wide);
+  }
+
+  .store-orders-confirmation-heading {
+    margin: 0;
+    font-size: var(--text-4xl);
+    font-weight: var(--weight-medium);
+    letter-spacing: var(--tracking-tight);
+    line-height: var(--leading-tight);
+    text-wrap: balance;
+  }
+
+  .store-orders-confirmation-lede {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--text-lg);
+  }
+
+  .store-orders-confirmation-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-6);
+    padding-top: var(--space-8);
+    border-top: 1px solid var(--rule);
+  }
+
+  .store-orders-confirmation-help {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+}

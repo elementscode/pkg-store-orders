@@ -1,0 +1,45 @@
+@layer templates {
+  .store-orders-account-order {
+    display: grid;
+    gap: var(--space-10);
+    width: 100%;
+    max-width: 64rem;
+    margin-inline: auto;
+  }
+
+  .store-orders-account-order-head {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .store-orders-account-order-back {
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .store-orders-account-order-heading {
+    margin: 0;
+    font-size: var(--text-4xl);
+    font-weight: var(--weight-medium);
+    letter-spacing: var(--tracking-tight);
+    line-height: var(--leading-tight);
+  }
+
+  .store-orders-account-order-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    color: var(--ink-soft);
+  }
+
+  .store-orders-account-order-help {
+    margin: 0;
+    padding-top: var(--space-6);
+    border-top: 1px solid var(--rule);
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+}

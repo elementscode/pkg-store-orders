@@ -31,6 +31,9 @@ export interface StoreOrdersOptions {
   /** The path of the cart, where an empty checkout sends the shopper. */
   cartPath?: string;
 
+  /** The path of the storefront, where "Continue shopping" leads. Empty is the home page. */
+  shopPath?: string;
+
   /** The app's address with no slash at its end, "https://store.example". Links in emails start with it. */
   appUrl?: string;
 
@@ -52,11 +55,12 @@ export interface StoreOrdersOptions {
  */
 export interface StoreOrdersHooks {
   /**
-   * Decides whether the current session may take an action. It throws to
-   * refuse. Every page's load and every `@rpc` function calls it first.
-   * With no `authorize` passed, they refuse.
+   * Decides whether the current session may take an action. It returns
+   * `true` to allow. Anything else refuses: `false`, no return value, or a
+   * throw. Every page's load and every `@rpc` function calls it first. With
+   * no `authorize` passed, they refuse.
    */
-  authorize?: (action: StoreOrdersAction) => unknown;
+  authorize?: (action: StoreOrdersAction) => boolean | Promise<boolean>;
 
   /** The id of the signed-in user, or null. An order and a timeline event record it. */
   currentUserId?: () => string | null | Promise<string | null>;
@@ -69,6 +73,13 @@ export interface StoreOrdersHooks {
 
   /** The lines of the shopper's cart, read from the request of the checkout page. */
   cartLines?: (req: Request) => OrderLineInput[] | Promise<OrderLineInput[]>;
+
+  /**
+   * The token of the shopper's cart, read from the request of the checkout
+   * page, or null. The page gives it back to its `@rpc` functions. Left out,
+   * the app sets `data.cartToken` on what the page's load returns.
+   */
+  cartToken?: (req: Request) => string | null | Promise<string | null>;
 
   /**
    * The lines of the cart with a token. The checkout page's `@rpc` functions
@@ -118,6 +129,7 @@ const DEFAULTS: Required<StoreOrdersOptions> = {
   accountPath: "/account/orders",
   confirmationPath: "/orders",
   cartPath: "/cart",
+  shopPath: "",
   appUrl: "",
   currency: "USD",
   storeName: "Store",
@@ -166,10 +178,12 @@ export async function settleAsync<T>(value: T | Promise<T>): Promise<T> {
 }
 
 /**
- * Throws unless the app's `authorize` hook allows the current session to
- * take the action. The hook's answer is waited for, so a hook that reads
- * the user's roles from the database refuses before anything is loaded or
- * written.
+ * Throws unless the app's `authorize` hook returns `true` for the action.
+ * No hook, `false`, no return value and any other value all refuse. The
+ * hook's answer is waited for, so a hook that reads the user's roles from
+ * the database refuses before anything is loaded or written. An error the
+ * hook throws, such as an AuthError that sends a signed-out person to sign
+ * in, passes through unchanged.
  *
  * @server
  */
@@ -180,7 +194,28 @@ export function authorize(action: StoreOrdersAction): void {
     );
   }
 
-  settle(hooks.authorize(action));
+  const answer: unknown = settle(hooks.authorize(action));
+
+  if (answer !== true) {
+    throw new ForbiddenError("You do not have access to this.");
+  }
+}
+
+/**
+ * Whether the app's `authorize` hook allows an action, for showing or
+ * leaving out a control. Only `true` from the hook is yes. The function
+ * behind the control asks again with authorize().
+ *
+ * @server
+ */
+export function allows(action: StoreOrdersAction): boolean {
+  try {
+    authorize(action);
+
+    return true;
+  } catch (error) {
+    return false;
+  }
 }
 
 /**

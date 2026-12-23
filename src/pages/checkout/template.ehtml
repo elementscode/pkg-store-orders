@@ -1,0 +1,311 @@
+import "./style.css";
+import type { CheckoutData, CheckoutFields } from "./index";
+import { redirect } from "@elements/app";
+import { Alert } from "@elements/ui/alert";
+import { Button, ButtonLink } from "@elements/ui/button";
+import { Empty, EmptyContent } from "@elements/ui/empty";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldLabel,
+  FieldTitle,
+} from "@elements/ui/field";
+import { Input } from "@elements/ui/input";
+import { NativeSelect } from "@elements/ui/native-select";
+import { RadioGroup, RadioGroupItem } from "@elements/ui/radio-group";
+import { Country, OrderLineInput, ShippingOption, formatMoney } from "../../models";
+import { checkoutPlace, checkoutQuote } from "../../rpc";
+import { OrderTotals } from "../../templates/order-totals";
+
+/* What the page keeps while it is open. */
+interface CheckoutState {
+  quoting: boolean;
+  placing: boolean;
+  error: string;
+}
+
+function countryOptions(countries: Country[]): { value: string; label: string }[] {
+  return countries.map((country) => ({ value: country.code, label: country.name }));
+}
+
+function regionOptions(data: CheckoutData): { value: string; label: string }[] {
+  const country = data.countries.find((each) => each.code === data.form.country);
+
+  if (!country) {
+    return [];
+  }
+
+  return country.regions.map((region) => ({ value: region.code, label: region.name }));
+}
+
+function hasRegions(data: CheckoutData): boolean {
+  return regionOptions(data).length > 0;
+}
+
+function lineAmount(line: OrderLineInput, currency: string): string {
+  return formatMoney(line.unitPriceCents * line.quantity, currency);
+}
+
+function optionPrice(option: ShippingOption, currency: string): string {
+  if (option.priceCents === 0) {
+    return "No charge";
+  }
+
+  return formatMoney(option.priceCents, currency);
+}
+
+function shippingName(data: CheckoutData): string {
+  const chosen = data.quote.shippingOptions.find((option) => {
+    return option.id === data.quote.shippingRateId;
+  });
+
+  return chosen ? chosen.name : "";
+}
+
+/* Prices the cart again for the address and the shipping method in the form. */
+function requote(data: CheckoutData, state: CheckoutState): void {
+  const form = data.form;
+
+  state.quoting = true;
+
+  try {
+    const summary = checkoutQuote(
+      data.cartToken,
+      form.country,
+      form.region || null,
+      form.shippingRateId || null,
+    );
+
+    data.lines = summary.lines;
+    data.quote = summary.quote;
+    form.shippingRateId = summary.quote.shippingRateId ?? "";
+    state.error = "";
+  } catch (e) {
+    state.error = (e as Error).message;
+  }
+
+  state.quoting = false;
+}
+
+/* A country has its own regions, so the one chosen before is dropped. */
+function changeCountry(data: CheckoutData, state: CheckoutState): void {
+  data.form.region = "";
+
+  requote(data, state);
+}
+
+function chooseRate(data: CheckoutData, state: CheckoutState, rateId: string): void {
+  data.form.shippingRateId = rateId;
+
+  requote(data, state);
+}
+
+/* Places the order and sends the browser to the payment page. The button
+   stays busy until the browser leaves. */
+function place(data: CheckoutData, state: CheckoutState): void {
+  const form: CheckoutFields = data.form;
+
+  if (form.shippingRateId === "") {
+    state.error = "We do not ship to this address yet.";
+
+    return;
+  }
+
+  state.placing = true;
+  state.error = "";
+
+  try {
+    const started = checkoutPlace(data.cartToken, {
+      email: form.email,
+      shipping: {
+        name: form.name,
+        line1: form.line1,
+        line2: form.line2,
+        city: form.city,
+        region: form.region || null,
+        postalCode: form.postalCode,
+        country: form.country,
+      },
+      shippingRateId: form.shippingRateId,
+    });
+
+    redirect(started.url);
+  } catch (e) {
+    state.error = (e as Error).message;
+    state.placing = false;
+  }
+}
+
+/**
+ * The checkout: the contact email, the shipping address and the shipping
+ * method at the start, and the order summary beside them. The summary is
+ * priced again as the address changes. "Continue to payment" places the
+ * order and sends the browser to the payment page. data is what load()
+ * returns.
+ */
+<Checkout (
+  data: CheckoutData,
+  private state: CheckoutState = { quoting: false, placing: false, error: "" },
+)>
+  <div class="store-orders-checkout">
+    <Empty
+      e:if={data.lines.length === 0}
+      title="Your cart is empty"
+      description="Add something to your cart, then come back to check out."
+    >
+      <EmptyContent>
+        <ButtonLink href={data.cartPath} variant="primary">Go to your cart</ButtonLink>
+      </EmptyContent>
+    </Empty>
+
+    <div e:else class="store-orders-checkout-columns">
+      <header class="store-orders-checkout-head">
+        <h1 class="store-orders-checkout-heading">Checkout</h1>
+
+        <Alert e:if={data.notice !== ""} variant="warning" role="status">{data.notice}</Alert>
+      </header>
+
+      <form class="store-orders-checkout-form" onsubmit={() => place(data, state)}>
+        <section class="store-orders-checkout-section">
+          <h2 class="store-orders-checkout-step">Contact</h2>
+
+          <Field
+            label="Email"
+            description="Your receipt and shipping updates go here."
+            required
+          >
+            <Input
+              type="email"
+              name="email"
+              value={data.form.email}
+              readonly={data.emailFixed}
+              autocomplete="email"
+            />
+          </Field>
+        </section>
+
+        <section class="store-orders-checkout-section">
+          <h2 class="store-orders-checkout-step">Shipping address</h2>
+
+          <div class="store-orders-checkout-grid">
+            <Field label="Country" class="is-wide" required>
+              <NativeSelect
+                name="country"
+                value={data.form.country}
+                options={countryOptions(data.countries)}
+                autocomplete="country"
+                block
+                onchange={() => changeCountry(data, state)}
+              />
+            </Field>
+
+            <Field label="Full name" class="is-wide" required>
+              <Input name="name" value={data.form.name} autocomplete="name" />
+            </Field>
+
+            <Field label="Address" class="is-wide" required>
+              <Input name="line1" value={data.form.line1} autocomplete="address-line1" />
+            </Field>
+
+            <Field label="Apartment, suite (optional)" class="is-wide">
+              <Input name="line2" value={data.form.line2} autocomplete="address-line2" />
+            </Field>
+
+            <Field label="City" required>
+              <Input name="city" value={data.form.city} autocomplete="address-level2" />
+            </Field>
+
+            <Field e:if={hasRegions(data)} label="State or province" required>
+              <NativeSelect
+                name="region"
+                value={data.form.region}
+                options={regionOptions(data)}
+                placeholder="Select"
+                autocomplete="address-level1"
+                block
+                onchange={() => requote(data, state)}
+              />
+            </Field>
+            <Field e:else label="Region (optional)">
+              <Input
+                name="region"
+                value={data.form.region}
+                autocomplete="address-level1"
+                onchange={() => requote(data, state)}
+              />
+            </Field>
+
+            <Field label="Postal code" required>
+              <Input name="postalCode" value={data.form.postalCode} autocomplete="postal-code" />
+            </Field>
+          </div>
+        </section>
+
+        <section class="store-orders-checkout-section">
+          <h2 class="store-orders-checkout-step">Shipping method</h2>
+
+          <p e:if={data.quote.shippingOptions.length === 0} class="store-orders-checkout-soft">
+            We do not ship to this country yet.
+          </p>
+
+          <RadioGroup
+            value={data.form.shippingRateId}
+            name="shippingRateId"
+            aria-label="Shipping method"
+            class="store-orders-checkout-rates"
+            onValueChange={(rateId) => chooseRate(data, state, rateId)}
+          >
+            <FieldLabel e:for={option of data.quote.shippingOptions}>
+              <Field orientation="horizontal" reserveError={false}>
+                <RadioGroupItem value={option.id} />
+                <FieldContent>
+                  <FieldTitle>{option.name}</FieldTitle>
+                  <FieldDescription>{optionPrice(option, data.currency)}</FieldDescription>
+                </FieldContent>
+              </Field>
+            </FieldLabel>
+          </RadioGroup>
+        </section>
+
+        <div class="store-orders-checkout-action">
+          <p class="store-orders-checkout-error error" role="alert">{state.error}</p>
+
+          <Button type="submit" variant="primary" size="lg" block loading={state.placing}>
+            Continue to payment
+          </Button>
+
+          <p class="store-orders-checkout-soft">
+            You pay on the next page. Nothing is charged until then.
+          </p>
+        </div>
+      </form>
+
+      <aside class="store-orders-checkout-summary" aria-label="Order summary">
+        <h2 class="store-orders-checkout-step">Order summary</h2>
+
+        <ul class="store-orders-checkout-lines">
+          <li e:for={line of data.lines} class="store-orders-checkout-line">
+            <div>
+              <p class="store-orders-checkout-title">{line.title}</p>
+              <p class="store-orders-checkout-soft">{line.variantTitle}</p>
+              <p class="store-orders-checkout-soft">Quantity {line.quantity}</p>
+            </div>
+            <p class="store-orders-checkout-amount">{lineAmount(line, data.currency)}</p>
+          </li>
+        </ul>
+
+        <div class={["store-orders-checkout-totals", state.quoting && "is-quoting"]}>
+          <OrderTotals
+            subtotalCents={data.quote.subtotalCents}
+            shippingCents={data.quote.shippingCents}
+            shippingName={shippingName(data)}
+            taxLines={data.quote.taxLines}
+            totalCents={data.quote.totalCents}
+            currency={data.currency}
+          />
+        </div>
+      </aside>
+    </div>
+  </div>
+</Checkout>

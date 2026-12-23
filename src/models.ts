@@ -283,6 +283,95 @@ export interface Order extends OrderSummary {
   events: OrderEvent[];
 }
 
+/** A line of an order as its customer sees it. */
+export interface CustomerOrderLine {
+  id: string;
+  title: string;
+  variantTitle: string;
+  unitPriceCents: number;
+  quantity: number;
+  amountCents: number;
+}
+
+/** A shipment as the customer sees it. */
+export interface CustomerShipment {
+  id: string;
+  carrier: Carrier;
+  trackingNumber: string | null;
+  trackingUrl: string | null;
+  shippedAt: Date;
+  lines: LineQuantity[];
+}
+
+/**
+ * An order as its customer sees it on the confirmation page and in the
+ * account: what was ordered, where it ships, what it cost, and each
+ * shipment. It leaves out what only the merchant reads: the payment
+ * vendor's ids, the processing fee and the timeline.
+ */
+export interface CustomerOrder {
+  number: number;
+  token: string;
+  email: string;
+  currency: string;
+  placedAt: Date;
+  canceledAt: Date | null;
+  shippingRateName: string;
+  subtotalCents: number;
+  shippingCents: number;
+  taxCents: number;
+  totalCents: number;
+  refundedCents: number;
+  paymentStatus: PaymentStatus;
+  fulfillmentStatus: FulfillmentStatus;
+  shipping: Address;
+  lines: CustomerOrderLine[];
+  taxLines: TaxLine[];
+  shipments: CustomerShipment[];
+}
+
+/** The part of an order its customer sees. */
+export function customerOrderOf(order: Order): CustomerOrder {
+  return {
+    number: order.number,
+    token: order.token,
+    email: order.email,
+    currency: order.currency,
+    placedAt: order.placedAt,
+    canceledAt: order.canceledAt,
+    shippingRateName: order.shippingRateName,
+    subtotalCents: order.subtotalCents,
+    shippingCents: order.shippingCents,
+    taxCents: order.taxCents,
+    totalCents: order.totalCents,
+    refundedCents: order.refundedCents,
+    paymentStatus: order.paymentStatus,
+    fulfillmentStatus: order.fulfillmentStatus,
+    shipping: order.shipping,
+    lines: order.lines.map((line) => {
+      return {
+        id: line.id,
+        title: line.title,
+        variantTitle: line.variantTitle,
+        unitPriceCents: line.unitPriceCents,
+        quantity: line.quantity,
+        amountCents: line.amountCents,
+      };
+    }),
+    taxLines: order.taxLines,
+    shipments: order.fulfillments.map((fulfillment) => {
+      return {
+        id: fulfillment.id,
+        carrier: fulfillment.carrier,
+        trackingNumber: fulfillment.trackingNumber,
+        trackingUrl: fulfillment.trackingUrl,
+        shippedAt: fulfillment.shippedAt,
+        lines: fulfillment.lines,
+      };
+    }),
+  };
+}
+
 /** A shipment to record. With no lines it ships every unit left to ship. */
 export interface FulfillInput {
   lines?: LineQuantity[];

@@ -1,0 +1,34 @@
+import "./style.css";
+import type { AccountOrderData } from "./index";
+import { formatDay } from "../../models";
+import { OrderReceipt } from "../../templates/order-receipt";
+import { FulfillmentBadge, PaymentBadge } from "../../templates/order-status";
+
+/**
+ * One order of the signed-in customer: its items and totals, where it
+ * ships, the payment, and each shipment with its tracking number. data is
+ * what load() returns.
+ */
+<AccountOrder (data: AccountOrderData)>
+  <div class="store-orders-account-order">
+    <header class="store-orders-account-order-head">
+      <a class="store-orders-account-order-back" href={data.accountPath}>Your orders</a>
+      <h1 class="store-orders-account-order-heading">{data.title}</h1>
+      <div class="store-orders-account-order-meta">
+        <span>Placed {formatDay(data.order.placedAt)}</span>
+        <PaymentBadge
+          status={data.order.paymentStatus}
+          canceled={data.order.canceledAt !== null}
+        />
+        <FulfillmentBadge status={data.order.fulfillmentStatus} />
+      </div>
+    </header>
+
+    <OrderReceipt order={data.order} />
+
+    <p e:if={data.supportEmail !== ""} class="store-orders-account-order-help">
+      Questions about this order? Write to
+      <a href={`mailto:${data.supportEmail}`}>{data.supportEmail}</a>.
+    </p>
+  </div>
+</AccountOrder>

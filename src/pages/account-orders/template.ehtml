@@ -1,0 +1,59 @@
+import "./style.css";
+import type { AccountOrderRow, AccountOrdersData } from "./index";
+import { ButtonLink } from "@elements/ui/button";
+import { Empty, EmptyContent } from "@elements/ui/empty";
+import { formatDay, formatMoney } from "../../models";
+import { FulfillmentBadge, PaymentBadge } from "../../templates/order-status";
+
+function orderUrl(data: AccountOrdersData, order: AccountOrderRow): string {
+  return `${data.accountPath}/${order.number}`;
+}
+
+function orderName(order: AccountOrderRow): string {
+  return `Order #${order.number}`;
+}
+
+function unitsLabel(units: number): string {
+  return units === 1 ? "1 item" : `${units} items`;
+}
+
+/**
+ * The orders of the signed-in customer, newest first. Each row opens the
+ * order. data is what load() returns.
+ */
+<AccountOrders (data: AccountOrdersData)>
+  <div class="store-orders-account">
+    <h1 class="store-orders-account-heading">Your orders</h1>
+
+    <Empty
+      e:if={data.orders.length === 0}
+      variant="outline"
+      title="No orders yet"
+      description="Your orders show here once you place one."
+    >
+      <EmptyContent>
+        <ButtonLink href={data.shopUrl} variant="primary">Start shopping</ButtonLink>
+      </EmptyContent>
+    </Empty>
+
+    <ul e:else class="store-orders-account-list">
+      <li e:for={order of data.orders}>
+        <a class="store-orders-account-row" href={orderUrl(data, order)}>
+          <span class="store-orders-account-main">
+            <span class="store-orders-account-number">{orderName(order)}</span>
+            <span class="store-orders-account-soft">
+              {formatDay(order.placedAt)} · {unitsLabel(order.units)}
+            </span>
+          </span>
+          <span class="store-orders-account-badges">
+            <PaymentBadge status={order.paymentStatus} canceled={order.canceled} />
+            <FulfillmentBadge status={order.fulfillmentStatus} />
+          </span>
+          <span class="store-orders-account-total">
+            {formatMoney(order.totalCents, order.currency)}
+          </span>
+        </a>
+      </li>
+    </ul>
+  </div>
+</AccountOrders>

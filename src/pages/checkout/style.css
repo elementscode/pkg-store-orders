@@ -1,0 +1,171 @@
+@layer templates {
+  .store-orders-checkout {
+    width: 100%;
+    max-width: 68rem;
+    margin-inline: auto;
+  }
+
+  /* One column on a phone: the heading, the summary, so the price is seen
+     before the form, then the form. From a tablet up the form is at the
+     start and the summary beside it, under the heading. */
+  .store-orders-checkout-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "head"
+      "summary"
+      "form";
+    gap: var(--space-8);
+    align-items: start;
+  }
+
+  @media (min-width: 60rem) {
+    .store-orders-checkout-columns {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+      grid-template-areas:
+        "head head"
+        "form summary";
+      column-gap: var(--space-16);
+      row-gap: var(--space-10);
+    }
+  }
+
+  .store-orders-checkout-head {
+    display: grid;
+    grid-area: head;
+    gap: var(--space-4);
+  }
+
+  .store-orders-checkout-form {
+    display: grid;
+    grid-area: form;
+    gap: var(--space-10);
+  }
+
+  .store-orders-checkout-heading {
+    margin: 0;
+    font-size: var(--text-4xl);
+    font-weight: var(--weight-medium);
+    letter-spacing: var(--tracking-tight);
+    line-height: var(--leading-tight);
+  }
+
+  .store-orders-checkout-section {
+    display: grid;
+    gap: var(--space-4);
+    padding-top: var(--space-6);
+    border-top: 1px solid var(--rule);
+  }
+
+  /* A small label names each step, so the one large heading leads the page. */
+  .store-orders-checkout-step {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    letter-spacing: var(--tracking-wider);
+    text-transform: uppercase;
+  }
+
+  /* Two fields to a line from a tablet up. A wide field takes the line. */
+  .store-orders-checkout-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: var(--space-4);
+    row-gap: var(--space-1);
+  }
+
+  @media (min-width: 36rem) {
+    .store-orders-checkout-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .store-orders-checkout-grid .is-wide {
+      grid-column: 1 / -1;
+    }
+  }
+
+  /* The methods keep room for two, so the page does not move when they load. */
+  .store-orders-checkout-rates {
+    min-height: var(--space-32);
+  }
+
+  .store-orders-checkout-soft {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  .store-orders-checkout-action {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .store-orders-checkout-action .store-orders-checkout-soft {
+    text-align: center;
+  }
+
+  /* The error keeps two lines while it is empty, so the button does not move. */
+  .store-orders-checkout-error {
+    min-height: 3em;
+    margin: 0;
+    display: flex;
+    align-items: flex-end;
+  }
+
+  /* The summary stays in view beside a long form. */
+  .store-orders-checkout-summary {
+    display: grid;
+    grid-area: summary;
+    gap: var(--space-4);
+    padding: var(--space-6);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-surface);
+    background: var(--bg-soft);
+  }
+
+  @media (min-width: 60rem) {
+    .store-orders-checkout-summary {
+      position: sticky;
+      top: var(--space-8);
+      padding: var(--space-8);
+    }
+  }
+
+  .store-orders-checkout-lines {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .store-orders-checkout-line {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-6);
+    padding: var(--space-4) 0;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .store-orders-checkout-title {
+    margin: 0;
+    color: var(--ink);
+    font-weight: var(--weight-medium);
+  }
+
+  .store-orders-checkout-amount {
+    margin: 0;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* The totals keep their place and dim while they are priced again. */
+  .store-orders-checkout-totals {
+    transition: opacity 150ms ease;
+  }
+
+  .store-orders-checkout-totals.is-quoting {
+    opacity: 0.5;
+  }
+}

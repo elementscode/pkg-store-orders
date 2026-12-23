@@ -1,0 +1,34 @@
+import "./style.css";
+import type { CheckoutReturnData } from "./index";
+import { ButtonLink } from "@elements/ui/button";
+
+function heading(data: CheckoutReturnData): string {
+  if (data.message === "") {
+    return "Confirming your payment";
+  }
+
+  return data.message;
+}
+
+/**
+ * What the shopper sees when the payment vendor sends them back and the
+ * payment could not be confirmed. A confirmed payment never shows this
+ * page: load() redirects to the confirmation page. data is what load()
+ * returns.
+ */
+<CheckoutReturn (data: CheckoutReturnData)>
+  <div class="store-orders-return">
+    <h1 class="store-orders-return-heading">{heading(data)}</h1>
+
+    <p e:if={data.message !== ""} class="store-orders-return-text">
+      Your order is saved. If you were charged, it will show as paid shortly.
+    </p>
+
+    <p e:if={data.message !== "" && data.supportEmail !== ""} class="store-orders-return-text">
+      Need help? Write to
+      <a href={`mailto:${data.supportEmail}`}>{data.supportEmail}</a>.
+    </p>
+
+    <ButtonLink href={data.orderUrl} variant="primary">View your order</ButtonLink>
+  </div>
+</CheckoutReturn>

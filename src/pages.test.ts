@@ -76,11 +76,7 @@ test("merchant pages", () => {
 
   test("the order page leaves out the buttons of actions the hook refuses", () => {
     configure({}, {
-      authorize: (action) => {
-        if (action !== StoreOrdersAction.Read) {
-          throw new Error("no");
-        }
-      },
+      authorize: (action) => action === StoreOrdersAction.Read,
     });
 
     const order = makeOrder(makePlace());

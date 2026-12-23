@@ -1,0 +1,125 @@
+import "./style.css";
+import {
+  CustomerOrder,
+  CustomerOrderLine,
+  CustomerShipment,
+  PaymentStatus,
+  addressLines,
+  carrierName,
+  formatDay,
+  formatMoney,
+} from "../../models";
+import { OrderTotals } from "../order-totals";
+
+function quantityLabel(line: CustomerOrderLine, currency: string): string {
+  return `${line.quantity} × ${formatMoney(line.unitPriceCents, currency)}`;
+}
+
+/* What a shipment carries, "Stoneware Mug × 2". */
+function contents(order: CustomerOrder, shipment: CustomerShipment): string {
+  const named: string[] = [];
+
+  for (const each of shipment.lines) {
+    const line = order.lines.find((candidate) => candidate.id === each.lineId);
+
+    if (line) {
+      named.push(`${line.title} × ${each.quantity}`);
+    }
+  }
+
+  return named.join(", ");
+}
+
+function paymentLine(order: CustomerOrder): string {
+  if (order.canceledAt !== null) {
+    return "This order was canceled and was not charged.";
+  }
+
+  switch (order.paymentStatus) {
+    case PaymentStatus.Pending:
+      return "We are waiting for your payment.";
+
+    case PaymentStatus.Paid:
+      return `Paid ${formatMoney(order.totalCents, order.currency)}.`;
+
+    case PaymentStatus.PartiallyRefunded:
+      return `Paid, with ${formatMoney(order.refundedCents, order.currency)} refunded.`;
+
+    default:
+      return "Refunded in full.";
+  }
+}
+
+/**
+ * An order as its customer reads it: the items, the totals, where it
+ * ships, the payment, and each shipment with its carrier and tracking
+ * number. The confirmation page and the account page of an order show it.
+ */
+<OrderReceipt (order: CustomerOrder)>
+  <div class="store-orders-receipt">
+    <section class="store-orders-receipt-section" aria-label="Items">
+      <ul class="store-orders-receipt-lines">
+        <li e:for={line of order.lines} class="store-orders-receipt-line">
+          <div>
+            <p class="store-orders-receipt-title">{line.title}</p>
+            <p class="store-orders-receipt-soft">{line.variantTitle}</p>
+            <p class="store-orders-receipt-soft">{quantityLabel(line, order.currency)}</p>
+          </div>
+          <p class="store-orders-receipt-amount">{formatMoney(line.amountCents, order.currency)}</p>
+        </li>
+      </ul>
+
+      <OrderTotals
+        subtotalCents={order.subtotalCents}
+        shippingCents={order.shippingCents}
+        shippingName={order.shippingRateName}
+        taxLines={order.taxLines}
+        totalCents={order.totalCents}
+        currency={order.currency}
+        refundedCents={order.refundedCents}
+      />
+    </section>
+
+    <div class="store-orders-receipt-facts">
+      <section class="store-orders-receipt-section">
+        <h2 class="store-orders-receipt-label">Ships to</h2>
+        <address class="store-orders-receipt-address">
+          <span e:for={line of addressLines(order.shipping)}>{line}</span>
+        </address>
+      </section>
+
+      <section class="store-orders-receipt-section">
+        <h2 class="store-orders-receipt-label">Payment</h2>
+        <p class="store-orders-receipt-text">{paymentLine(order)}</p>
+      </section>
+
+      <section class="store-orders-receipt-section">
+        <h2 class="store-orders-receipt-label">Shipping</h2>
+        <p e:if={order.shipments.length === 0} class="store-orders-receipt-text">
+          Not shipped yet. We will email {order.email} when it ships.
+        </p>
+        <ul class="store-orders-receipt-shipments">
+          <li e:for={shipment of order.shipments}>
+            <p class="store-orders-receipt-text">
+              Shipped {formatDay(shipment.shippedAt)} with {carrierName(shipment.carrier)}
+            </p>
+            <p class="store-orders-receipt-soft">{contents(order, shipment)}</p>
+            <p e:if={shipment.trackingNumber !== null} class="store-orders-receipt-soft">
+              Tracking
+              <a
+                e:if={shipment.trackingUrl !== null}
+                class="store-orders-receipt-link"
+                href={shipment.trackingUrl ?? ""}
+                target="_blank"
+                rel="noopener"
+              >
+                {shipment.trackingNumber}
+              </a>
+              <span e:else>{shipment.trackingNumber}</span>
+            </p>
+          </li>
+        </ul>
+      </section>
+    </div>
+  </div>
+</OrderReceipt>

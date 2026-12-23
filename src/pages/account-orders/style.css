@@ -1,0 +1,80 @@
+@layer templates {
+  .store-orders-account {
+    display: grid;
+    gap: var(--space-8);
+    width: 100%;
+    max-width: 52rem;
+    margin-inline: auto;
+  }
+
+  .store-orders-account-heading {
+    margin: 0;
+    font-size: var(--text-4xl);
+    font-weight: var(--weight-medium);
+    letter-spacing: var(--tracking-tight);
+    line-height: var(--leading-tight);
+  }
+
+  .store-orders-account-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--rule);
+  }
+
+  /* A whole row is the link: the order, its two statuses, its total. */
+  .store-orders-account-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2) var(--space-6);
+    align-items: center;
+    padding: var(--space-5) 0;
+    border-bottom: 1px solid var(--rule);
+    color: var(--ink);
+    text-decoration: none;
+  }
+
+  .store-orders-account-row:hover .store-orders-account-number {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  @media (min-width: 40rem) {
+    .store-orders-account-row {
+      grid-template-columns: minmax(0, 1fr) auto 7rem;
+    }
+  }
+
+  .store-orders-account-main {
+    display: grid;
+    gap: var(--space-1);
+  }
+
+  .store-orders-account-number {
+    font-weight: var(--weight-medium);
+  }
+
+  .store-orders-account-soft {
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  .store-orders-account-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  /* On a phone the statuses go under the order, and the total stays at the end. */
+  @media (max-width: 39.99rem) {
+    .store-orders-account-badges {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+  }
+
+  .store-orders-account-total {
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+}
