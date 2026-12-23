@@ -312,8 +312,9 @@ function sendOrderEmail(order: Order, message: OrderEmail, what: string, at: Dat
  * on the order, adds the paid event and calls the app's `onPaid` hook. It
  * then sends the confirmation email through the `sendEmail` hook, unless
  * `opts.notify` is false. A second call with the same reference changes
- * nothing and sends nothing. at is when it was paid, for a seed that writes
- * history, and is `paid.paidAt` when left out.
+ * nothing and sends nothing. A payment whose amount is not the order's total
+ * is refused. at is when it was paid, for a seed that writes history, and is
+ * `paid.paidAt` when left out.
  *
  * @server
  */
@@ -338,6 +339,16 @@ export function recordPayment(
 
     if (locked.paidAt) {
       throw new ValidationError(`Order #${locked.number} is already paid with another payment.`);
+    }
+
+    const totals = db.query<{ totalCents: number }>`
+      select totalCents
+      from storeOrders.orderTotals
+      where id = ${orderId}
+    `.firstOrThrow();
+
+    if (paid.amountCents !== totals.totalCents) {
+      throw new ValidationError(`That payment is not for the total of order #${locked.number}.`);
     }
 
     // A payment that arrives after its order was canceled is still money
@@ -415,7 +426,8 @@ export function beginPayment(orderId: string): { url: string } {
  * Called when the payment vendor sends the shopper back. It asks the app's
  * `confirmPayment` hook about the payment with the reference, and records
  * the payment when the hook says it was made. It returns the order, paid
- * or not. A payment for less than the order's total is refused.
+ * or not. The hook is given the order, so it can refuse a payment that was
+ * made for another one.
  *
  * @server
  */
@@ -435,10 +447,6 @@ export function confirmReturn(token: string, reference: string): Order {
 
   if (!paid.paid) {
     return order;
-  }
-
-  if (paid.amountCents < order.totalCents) {
-    throw new ValidationError("That payment is for less than the order's total.");
   }
 
   return recordPayment(order.id, paid);

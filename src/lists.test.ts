@@ -1,0 +1,229 @@
+import { ValidationError, test, assert, equal, throws } from "@elements/app";
+import { Carrier, FulfillmentStatus, PaymentStatus } from "./models";
+import { customers, lineFacts, listOrders, orderFacts, ordersOfUser } from "./orders";
+import {
+  listShippingRates,
+  listTaxRates,
+  quote,
+  removeShippingRate,
+  removeTaxRate,
+  saveShippingRate,
+  saveTaxRate,
+} from "./rates";
+import { fulfill, linkOrdersToUser, recordPayment, refund } from "./services";
+import { allowAll, makeEmail, makeOrder, makePlace, paymentOf } from "./test-store";
+
+test("lists", () => {
+  test("listOrders pages an email's orders newest first and counts them all", () => {
+    allowAll();
+
+    const place = makePlace();
+    const email = makeEmail();
+    const first = makeOrder(place, email, new Date("2026-03-01T12:00:00Z"));
+    const second = makeOrder(place, email, new Date("2026-03-02T12:00:00Z"));
+    const third = makeOrder(place, email, new Date("2026-03-03T12:00:00Z"));
+
+    const page = listOrders({ email, limit: 2 });
+    const rest = listOrders({ email, limit: 2, offset: 2 });
+
+    equal(page.total, 3);
+    equal(page.orders.map((order) => order.number), [third.number, second.number]);
+    equal(rest.orders.map((order) => order.number), [first.number]);
+    equal(page.orders[0].customerName, "Ada Moss");
+    equal(page.orders[0].totalCents, 7664);
+  });
+
+  test("listOrders filters by payment status, fulfillment status, day and query", () => {
+    allowAll();
+
+    const place = makePlace();
+    const email = makeEmail();
+    const pending = makeOrder(place, email, new Date("2026-03-01T12:00:00Z"));
+    const paid = makeOrder(place, email, new Date("2026-03-05T12:00:00Z"));
+    const shipped = makeOrder(place, email, new Date("2026-03-09T12:00:00Z"));
+
+    recordPayment(paid.id, paymentOf(paid), undefined, { notify: false });
+    recordPayment(shipped.id, paymentOf(shipped), undefined, { notify: false });
+    fulfill(shipped.id, { carrier: Carrier.Ups, notify: false });
+    refund(shipped.id, { amountCents: 500, reason: "", restock: false });
+
+    const numbers = (filter: object): number[] => {
+      return listOrders({ email, ...filter }).orders.map((order) => order.number);
+    };
+
+    equal(numbers({ payment: PaymentStatus.Pending }), [pending.number]);
+    equal(numbers({ payment: PaymentStatus.Paid }), [paid.number]);
+    equal(numbers({ payment: PaymentStatus.PartiallyRefunded }), [shipped.number]);
+    equal(numbers({ fulfillment: FulfillmentStatus.Fulfilled }), [shipped.number]);
+    equal(numbers({ fulfillment: FulfillmentStatus.Unfulfilled }), [paid.number, pending.number]);
+    equal(numbers({ fromDay: "2026-03-05", toDay: "2026-03-05" }), [paid.number]);
+    equal(numbers({ fromDay: "2026-03-02" }), [shipped.number, paid.number]);
+    equal(numbers({ query: `#${paid.number}` }), [paid.number]);
+    equal(numbers({ query: "ada mo" }).length, 3);
+    equal(numbers({ query: "nobody by this name" }), []);
+    equal(listOrders({ query: email.slice(0, 12) }).total, 3);
+  });
+
+  test("ordersOfUser has a user's orders, with a guest's once they are linked", () => {
+    allowAll();
+
+    const place = makePlace();
+    const email = makeEmail();
+    const userId = crypto.randomUUID();
+    const order = makeOrder(place, email);
+
+    equal(ordersOfUser(userId), []);
+
+    linkOrdersToUser(email, userId);
+
+    equal(ordersOfUser(userId).map((each) => each.id), [order.id]);
+  });
+
+  test("a customer is the orders of one email: how many, and what the paid ones came to less refunds", () => {
+    allowAll();
+
+    const place = makePlace();
+    const email = makeEmail();
+    const first = makeOrder(place, email, new Date("2026-03-01T12:00:00Z"));
+    const second = makeOrder(place, email.toUpperCase(), new Date("2026-03-04T12:00:00Z"));
+
+    makeOrder(place, email, new Date("2026-03-06T12:00:00Z"));
+    recordPayment(first.id, paymentOf(first), undefined, { notify: false });
+    recordPayment(second.id, paymentOf(second), undefined, { notify: false });
+    refund(second.id, { amountCents: 664, reason: "", restock: false });
+
+    const found = customers({ query: email });
+
+    equal(found.total, 1);
+    equal(found.customers[0].email, email);
+    equal(found.customers[0].name, "Ada Moss");
+    equal(found.customers[0].orders, 3);
+    equal(found.customers[0].spentCents, 7664 + 7000);
+    equal(found.customers[0].firstOrderAt.getTime(), first.placedAt.getTime());
+    equal(customers({ query: "nobody by this name" }).total, 0);
+  });
+
+  test("orderFacts and lineFacts are plain rows of the days asked for", () => {
+    allowAll();
+
+    const place = makePlace();
+    const email = makeEmail();
+    const order = makeOrder(place, email, new Date("2024-02-10T12:00:00Z"));
+
+    makeOrder(place, email, new Date("2024-02-20T12:00:00Z"));
+    recordPayment(order.id, paymentOf(order), new Date("2024-02-11T12:00:00Z"), { notify: false });
+    fulfill(order.id, { carrier: Carrier.Ups, shippedAt: new Date("2024-02-12T12:00:00Z"), notify: false });
+
+    refund(order.id, {
+      lines: [{ lineId: order.lines[0].id, quantity: 1 }],
+      reason: "",
+      restock: true,
+      at: new Date("2024-02-13T12:00:00Z"),
+    });
+
+    const facts = orderFacts("2024-02-01", "2024-02-15").filter((fact) => fact.email === email);
+    const lines = lineFacts("2024-02-11", "2024-02-11").filter((fact) => fact.orderId === order.id);
+
+    equal(facts.length, 1);
+    equal(facts[0], {
+      id: order.id,
+      number: order.number,
+      placedOn: "2024-02-10",
+      paidOn: "2024-02-11",
+      canceled: false,
+      email,
+      userId: null,
+      subtotalCents: 6400,
+      shippingCents: 800,
+      taxCents: 464,
+      totalCents: 7664,
+      refundedCents: 1931,
+      fulfilled: true,
+    });
+    equal(lines.map((line) => [line.title, line.day, line.quantity, line.refundedQuantity, line.amountCents]), [
+      ["Stoneware Mug", "2024-02-11", 2, 1, 3600],
+      ["Serving Bowl", "2024-02-11", 1, 0, 2800],
+    ]);
+    equal(orderFacts("2024-02-16", "2024-02-28").filter((fact) => fact.email === email).length, 1);
+    equal(lineFacts("2024-02-16", "2024-02-28").filter((fact) => fact.orderId === order.id), []);
+  });
+});
+
+test("rates", () => {
+  test("a shipping rate is saved, changed, listed and removed", () => {
+    const rate = saveShippingRate({ name: " Courier ", countries: ["xc"], priceCents: 1200 });
+    const changed = saveShippingRate({ ...rate, name: "Courier", priceCents: 1500, active: false });
+
+    equal(rate.name, "Courier");
+    equal(rate.countries, ["XC"]);
+    equal(rate.active, true);
+    equal(changed.id, rate.id);
+    equal(changed.priceCents, 1500);
+    equal(listShippingRates().find((each) => each.id === rate.id)?.active, false);
+    equal(quote({ lines: [], country: "XC", region: null }).shippingOptions, []);
+
+    removeShippingRate(rate.id);
+
+    equal(listShippingRates().find((each) => each.id === rate.id), undefined);
+  });
+
+  test("a shipping rate with no countries ships everywhere", () => {
+    const rate = saveShippingRate({ name: "Worldwide", priceCents: 4000, position: 99 });
+    const options = quote({ lines: [], country: "QZ", region: null }).shippingOptions;
+
+    assert(options.some((option) => option.id === rate.id), "the rate ships to any country");
+  });
+
+  test("a shipping rate with no name, a price under zero or a bad country is refused", () => {
+    const unnamed = throws(() => saveShippingRate({ name: " ", priceCents: 100 }));
+    const negative = throws(() => saveShippingRate({ name: "Standard", priceCents: -1 }));
+    const country = throws(() => saveShippingRate({ name: "Standard", countries: ["USA"], priceCents: 1 }));
+
+    assert(unnamed instanceof ValidationError, `got ${unnamed}`);
+    assert(negative instanceof ValidationError, `got ${negative}`);
+    assert(country instanceof ValidationError, `got ${country}`);
+  });
+
+  test("saving a tax rate for the same country and region changes the one rate", () => {
+    const region = crypto.randomUUID().slice(0, 8);
+    const first = saveTaxRate({ country: "xd", region, name: "Sales tax", rateBasisPoints: 600 });
+
+    const second = saveTaxRate({
+      country: "XD",
+      region: region.toUpperCase(),
+      name: "State tax",
+      rateBasisPoints: 650,
+      appliesToShipping: true,
+    });
+
+    equal(second.id, first.id);
+    equal(second.name, "State tax");
+    equal(listTaxRates().find((each) => each.id === first.id)?.rateBasisPoints, 650);
+
+    removeTaxRate(first.id);
+
+    equal(listTaxRates().find((each) => each.id === first.id), undefined);
+  });
+
+  test("a country's rate and a region's rate are two tax lines, and a rate can tax shipping", () => {
+    const country = "XE";
+    const region = crypto.randomUUID().slice(0, 8).toUpperCase();
+
+    saveShippingRate({ name: "Standard", countries: [country], priceCents: 1000 });
+    saveTaxRate({ country, name: "GST", rateBasisPoints: 500, appliesToShipping: true });
+    saveTaxRate({ country, region, name: "PST", rateBasisPoints: 700 });
+
+    const priced = quote({ lines: [{ unitPriceCents: 3333, quantity: 1 }], country, region });
+
+    equal(priced.taxLines, [
+      { name: "GST", rateBasisPoints: 500, amountCents: 217 },
+      { name: "PST", rateBasisPoints: 700, amountCents: 233 },
+    ]);
+  });
+
+  test("a tax rate above 100% is refused", () => {
+    const error = throws(() => saveTaxRate({ country: "XF", name: "VAT", rateBasisPoints: 10001 }));
+
+    assert(error instanceof ValidationError, `got ${error}`);
+  });
+});
