@@ -52,7 +52,11 @@ function orderLine(order: CustomerOrder): string {
     <OrderReceipt order={data.order} />
 
     <footer class="store-orders-confirmation-foot">
-      <ButtonLink href={links.shop} variant="outline">Continue shopping</ButtonLink>
+      <ButtonLink
+        e:if={links.shop !== null}
+        href={links.shop ?? ""}
+        variant="outline"
+      >Continue shopping</ButtonLink>
       <p e:if={data.supportEmail !== ""} class="store-orders-confirmation-help">
         Questions about your order? Write to
         <a href={`mailto:${data.supportEmail}`}>{data.supportEmail}</a>.

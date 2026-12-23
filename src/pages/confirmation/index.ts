@@ -3,9 +3,13 @@ import { authorize, storeOrdersOptions } from "../../configure";
 import { CustomerOrder, StoreOrdersAction, customerOrderOf } from "../../models";
 import { findOrderByToken } from "../../orders";
 
-/** The link the confirmation page takes from the app: the shop, where "Continue shopping" leads. */
+/**
+ * The link the confirmation page takes from the app: the shop, where
+ * "Continue shopping" leads. Null in an app with no shop page: the button
+ * is then not drawn.
+ */
 export interface ConfirmationLinks {
-  shop: string;
+  shop: string | null;
 }
 
 /** What the confirmation page of an order shows. */

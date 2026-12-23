@@ -22,11 +22,12 @@ export interface AccountOrderRow {
  * The links the page of the signed-in customer's orders takes from the
  * app: the page of one of the customer's orders, by its number, and the
  * shop, where "Start shopping" leads. The page number is a query string on
- * the page's own address.
+ * the page's own address. `shop` is null in an app with no shop page: the
+ * button is then not drawn.
  */
 export interface AccountOrdersLinks {
   order: (number: number) => string;
-  shop: string;
+  shop: string | null;
 }
 
 /** What the page of the signed-in customer's orders shows. */

@@ -37,8 +37,8 @@ function pageCount(data: AccountOrdersData): number {
       title="No orders yet"
       description="Your orders show here once you place one."
     >
-      <EmptyContent>
-        <ButtonLink href={links.shop} variant="primary">Start shopping</ButtonLink>
+      <EmptyContent e:if={links.shop !== null}>
+        <ButtonLink href={links.shop ?? ""} variant="primary">Start shopping</ButtonLink>
       </EmptyContent>
     </Empty>
 

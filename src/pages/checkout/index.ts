@@ -29,10 +29,12 @@ export type { CheckoutFields };
 /**
  * The link the checkout page takes from the app: the cart page, where a
  * shopper with an empty bag is sent. "Continue to payment" sends the
- * browser to the address the app's startPayment hook returned.
+ * browser to the address the app's startPayment hook returned. `cart` is
+ * null in an app with no cart page: the empty checkout then says the bag is
+ * empty and draws no button.
  */
 export interface CheckoutLinks {
-  cart: string;
+  cart: string | null;
 }
 
 /** What the checkout page shows. */

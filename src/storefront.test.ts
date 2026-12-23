@@ -145,6 +145,43 @@ test("storefront", () => {
     assert(!page.includes("Continue to payment"), "there is no button");
   });
 
+  test("an empty cart with no cart link says the bag is empty and draws no link", () => {
+    shop([]);
+
+    const data = checkoutLoad(request({}), RESPONSE);
+    const page = new Checkout({ data, links: { cart: null } }).toHtml();
+
+    assert(page.includes("Your bag is empty"), "the page says the cart is empty");
+    assert(!page.includes("Go to your bag"), "there is no button to the cart");
+    assert(!page.includes("href="), "the page has no link");
+  });
+
+  test("a confirmation page with no shop link shows the order and no Continue shopping", () => {
+    shop([]);
+
+    const order = makePaidOrder(makePlace());
+    const data = confirmationLoad(request({ token: order.token }), RESPONSE);
+    const page = new Confirmation({ data, links: { shop: null } }).toHtml();
+
+    assert(page.includes(`Order #${order.number}`), "the page has the number");
+    assert(page.includes("help@store.test"), "the page names the support address");
+    assert(!page.includes("Continue shopping"), "there is no button to the shop");
+    assert(!page.includes("href=''"), "the page has no empty link");
+    equal(strayAddresses(page), []);
+  });
+
+  test("a customer with no orders and no shop link sees no Start shopping", () => {
+    shop([], { currentUserId: () => crypto.randomUUID() });
+
+    const data = accountOrdersLoad(request({}), RESPONSE);
+    const links = { order: LINKS.order, shop: null };
+    const page = new AccountOrders({ data, links }).toHtml();
+
+    assert(page.includes("No orders yet"), "the page says there are none");
+    assert(!page.includes("Start shopping"), "there is no button to the shop");
+    assert(!page.includes("href="), "the page has no link");
+  });
+
   test("a signed-in shopper's email is fixed, and the form starts with their last address", () => {
     const place = makePlace();
     const userId = crypto.randomUUID();
