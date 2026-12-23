@@ -114,12 +114,6 @@ function netCents(order: Order): number | null {
   return leftCents(order) - (order.processorFeeCents ?? 0);
 }
 
-/* What was refunded. Null for an order that is not paid, which has nothing
-   to refund, so the page shows no amount where there is none. */
-function refundedOrNull(order: Order): number | null {
-  return order.paidCents === null ? null : order.refundedCents;
-}
-
 /* An amount as money, or null for an amount that is not known. */
 function moneyOrNull(cents: number | null, currency: string): string | null {
   return cents === null ? null : formatMoney(cents, currency);
@@ -547,9 +541,8 @@ function timeline(order: Order): OrderEvent[] {
               />
               <DetailItem
                 label="Refunded"
-                value={moneyOrNull(refundedOrNull(data.order), data.order.currency)}
+                value={formatMoney(data.order.refundedCents, data.order.currency)}
                 numeric
-                unknownLabel="Nothing to refund"
               />
               <DetailItem
                 label="Processing fee"
@@ -697,9 +690,8 @@ function timeline(order: Order): OrderEvent[] {
           <DetailItem
             label="This refund"
             class="store-orders-order-net"
-            value={moneyOrNull(refundCents(state), data.order.currency)}
+            value={formatMoney(refundCents(state) ?? 0, data.order.currency)}
             numeric
-            unknownLabel="No amount yet"
           />
         </DetailList>
 

@@ -14,6 +14,7 @@ import {
   OrderLineInput,
   Quote,
   StoreOrdersAction,
+  chosenRateId,
 } from "../../models";
 import { findOrder, findOrderByToken, listOrders } from "../../orders";
 import { listShippingRates, quote } from "../../rates";
@@ -159,7 +160,7 @@ export default function load(req: Request, res: Response): CheckoutData {
       region,
       postalCode: address?.postalCode ?? "",
       country,
-      shippingRateId: priced.shippingRateId ?? "",
+      shippingRateId: chosenRateId(priced),
     },
     lines,
     quote: priced,

@@ -85,6 +85,17 @@
     gap: var(--space-2);
   }
 
+  /* From a tablet up each status has its own column, as wide as the longest
+     status, so the payment badges line up down the list and so do the
+     fulfillment badges. */
+  @media (min-width: 40rem) {
+    .store-orders-account-badges {
+      display: grid;
+      grid-template-columns: 10rem 10rem;
+      justify-items: start;
+    }
+  }
+
   /* On a phone the statuses go under the order, and the total stays at the end. */
   @media (max-width: 39.99rem) {
     .store-orders-account-badges {

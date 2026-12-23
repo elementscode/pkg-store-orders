@@ -13,7 +13,14 @@ import {
 import { Input } from "@elements/ui/input";
 import { NativeSelect } from "@elements/ui/native-select";
 import { RadioGroup, RadioGroupItem } from "@elements/ui/radio-group";
-import { Country, OrderLineInput, ShippingOption, formatMoney } from "../../models";
+import {
+  Country,
+  OrderLineInput,
+  ShippingOption,
+  chosenRateId,
+  formatMoney,
+  keptOptions,
+} from "../../models";
 import { checkoutPlace, checkoutQuote } from "../../rpc";
 import { OrderTotals } from "../../templates/order-totals";
 
@@ -76,9 +83,16 @@ function requote(data: CheckoutData, state: CheckoutState): void {
       form.shippingRateId || null,
     );
 
+    const shown = data.quote.shippingOptions;
+
     data.lines = summary.lines;
-    data.quote = summary.quote;
-    form.shippingRateId = summary.quote.shippingRateId ?? "";
+
+    data.quote = {
+      ...summary.quote,
+      shippingOptions: keptOptions(shown, summary.quote.shippingOptions),
+    };
+
+    form.shippingRateId = chosenRateId(summary.quote);
     state.error = "";
   } catch (e) {
     state.error = (e as Error).message;
@@ -255,7 +269,7 @@ function place(data: CheckoutData, state: CheckoutState): void {
             class="store-orders-checkout-rates"
             onValueChange={(rateId) => chooseRate(data, state, rateId)}
           >
-            <FieldLabel e:for={option of data.quote.shippingOptions}>
+            <FieldLabel e:for={option of data.quote.shippingOptions} e:key={(each) => each.id}>
               <Field orientation="horizontal" reserveError={false}>
                 <RadioGroupItem value={option.id} />
                 <FieldContent>

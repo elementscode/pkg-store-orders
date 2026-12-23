@@ -1,5 +1,13 @@
 import { ValidationError, test, assert, equal, throws } from "@elements/app";
-import { Carrier, FulfillmentStatus, PaymentStatus, listUrl } from "./models";
+import {
+  Carrier,
+  FulfillmentStatus,
+  PaymentStatus,
+  addressLines,
+  chosenRateId,
+  keptOptions,
+  listUrl,
+} from "./models";
 import { customers, lineFacts, listOrders, orderFacts, ordersOfUser } from "./orders";
 import {
   listShippingRates,
@@ -124,6 +132,74 @@ test("lists", () => {
     equal(second.total, first.total);
     equal(first.customers.length, 2);
     equal(listed, [...emails].sort());
+  });
+
+  test("the rate a checkout shows as chosen is the one the quote priced", () => {
+    allowAll();
+
+    const place = makePlace();
+    const small = [{ unitPriceCents: 6400, quantity: 1 }];
+    const large = [{ unitPriceCents: 6400, quantity: 2 }];
+    const where = { country: place.country, region: place.region };
+
+    const first = quote({ lines: small, ...where });
+    const kept = quote({ lines: small, ...where, shippingRateId: place.express.id });
+    const grown = quote({ lines: large, ...where, shippingRateId: place.standard.id });
+    const nowhere = quote({ lines: small, country: "ZZ", region: null });
+
+    // Under $100 the standard rate is offered and is the first.
+    equal(chosenRateId(first), place.standard.id);
+
+    // A rate the shopper chose stays chosen while it still ships the order.
+    equal(chosenRateId(kept), place.express.id);
+
+    // From $100 the standard rate gives way to the one at no charge, so the
+    // rate asked for is not offered and the one the quote priced is chosen.
+    assert(!grown.shippingOptions.some((option) => option.id === place.standard.id), "gone");
+    assert(grown.shippingOptions.some((option) => option.id === chosenRateId(grown)), "offered");
+    equal(grown.shippingCents, 0);
+    equal(chosenRateId(nowhere), "");
+  });
+
+  test("a rate that stays offered after a quote keeps its row, with its new price", () => {
+    const standard = { id: "a", name: "Standard", priceCents: 900 };
+    const express = { id: "b", name: "Express", priceCents: 2400 };
+
+    const next = keptOptions(
+      [standard, express],
+      [
+        { id: "a", name: "Standard", priceCents: 0 },
+        { id: "c", name: "Courier", priceCents: 4500 },
+      ],
+    );
+
+    equal(next.map((option) => option.id), ["a", "c"]);
+    assert(next[0] === standard, "the rate that stays is the object the page shows");
+    equal(standard.priceCents, 0);
+    equal(next[1].name, "Courier");
+    equal(express.priceCents, 2400);
+  });
+
+  test("an address ends with the country's name, or its code when the list has none", () => {
+    const address = {
+      name: "Ada Moss",
+      line1: "12 Kiln Lane",
+      line2: null,
+      city: "Portland",
+      region: "OR",
+      postalCode: "97201",
+      country: "US",
+    };
+
+    equal(addressLines(address), [
+      "Ada Moss",
+      "12 Kiln Lane",
+      "Portland, OR 97201",
+      "United States",
+    ]);
+
+    equal(addressLines({ ...address, country: "XQ" }).pop(), "XQ");
+    equal(address.country, "US");
   });
 
   test("listUrl leaves out an empty filter and the first page's number", () => {

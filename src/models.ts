@@ -1,3 +1,5 @@
+import { countryName } from "./countries";
+
 /** What a person can do with the store's orders. The app's authorize hook is given one. */
 export enum StoreOrdersAction {
   /** Check out: read a quote, place an order, start its payment, and read an order by its token. */
@@ -663,7 +665,11 @@ export function taxOf(amountCents: number, rateBasisPoints: number): number {
   return Math.round((amountCents * rateBasisPoints) / 10000);
 }
 
-/** An address on the lines a label has, with no empty line. */
+/**
+ * An address on the lines a label has, with no empty line. The last line is
+ * the country's name, "United States", or its code for a country the
+ * package's list does not have.
+ */
 export function addressLines(address: Address): string[] {
   const place = [address.city, address.region].filter((part) => part).join(", ");
 
@@ -672,10 +678,48 @@ export function addressLines(address: Address): string[] {
     address.line1,
     address.line2 ?? "",
     `${place} ${address.postalCode}`.trim(),
-    address.country,
+    countryName(address.country),
   ];
 
   return lines.filter((line) => line !== "");
+}
+
+/**
+ * The shipping options of a new quote, with each option the page already
+ * shows kept as the object it is, updated to its new name and price. A rate
+ * that stays offered then keeps its row on the page, and only a rate that
+ * is new gets a new one.
+ */
+export function keptOptions(shown: ShippingOption[], next: ShippingOption[]): ShippingOption[] {
+  return next.map((option) => {
+    const kept = shown.find((each) => each.id === option.id);
+
+    if (!kept) {
+      return option;
+    }
+
+    if (kept.name !== option.name) {
+      kept.name = option.name;
+    }
+
+    if (kept.priceCents !== option.priceCents) {
+      kept.priceCents = option.priceCents;
+    }
+
+    return kept;
+  });
+}
+
+/**
+ * The shipping rate a checkout shows as chosen after a quote: the rate the
+ * quote priced, which is one of its options. When the rate asked for no
+ * longer ships the order, the quote priced another, and that one is chosen.
+ * Empty when no rate ships to the address.
+ */
+export function chosenRateId(quote: Quote): string {
+  const priced = quote.shippingOptions.find((option) => option.id === quote.shippingRateId);
+
+  return priced ? priced.id : quote.shippingOptions[0]?.id ?? "";
 }
 
 /**
