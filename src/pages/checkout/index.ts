@@ -115,7 +115,7 @@ function cancelAbandoned(token: unknown): string {
     return "";
   }
 
-  return "Your payment was not completed, and you have not been charged. Your cart is unchanged.";
+  return "Your payment was not completed, and you have not been charged. Your bag is unchanged.";
 }
 
 /**

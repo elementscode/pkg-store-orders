@@ -183,7 +183,7 @@ export function checkoutPlace(cartToken: string | null, form: CheckoutForm): { u
   let order: Order;
 
   if (lines.length === 0) {
-    throw new ValidationError("Your cart is empty.");
+    throw new ValidationError("Your bag is empty.");
   }
 
   try {
