@@ -104,7 +104,7 @@ every line was shipped or refunded.
 | `path` | `"/orders"` | Where the app routes the merchant pages. An order is at `${path}/:number`. |
 | `checkoutPath` | `"/checkout"` | The checkout page. A payment returns to `${checkoutPath}/return`. |
 | `accountPath` | `"/account/orders"` | The signed-in customer's orders. One order is at `${accountPath}/:number`. |
-| `confirmationPath` | `"/orders"` | The confirmation page of an order is `${confirmationPath}/:token`. |
+| `confirmationPath` | `"/order"` | The confirmation page of an order is `${confirmationPath}/:token`. |
 | `cartPath` | `"/cart"` | The link an empty checkout shows. |
 | `shopPath` | `""` | The link "Continue shopping" follows. Empty is `/`. |
 | `appUrl` | `""` | The app's address with no slash at its end. Links in emails and the payment return addresses start with it. |
@@ -112,9 +112,9 @@ every line was shipped or refunded.
 | `storeName` | `"Store"` | The store's name in emails. |
 | `supportEmail` | `""` | The address a customer writes to. Empty names none. |
 
-When `path` and `confirmationPath` are both `/orders`, route the
-confirmation page at another path, such as `/order/:token`, and set
-`confirmationPath: "/order"`.
+`path` and `confirmationPath` are different paths, because an order's page
+for the merchant is `${path}/:number` and its confirmation page is
+`${confirmationPath}/:token`.
 
 ## Hooks
 

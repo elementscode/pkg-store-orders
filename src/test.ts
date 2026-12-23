@@ -227,7 +227,7 @@ test("store orders", () => {
       equal(sent[0].idempotencyKey, `store-order-confirmation:${order.id}`);
       assert(sent[0].html.includes("Stoneware Mug, Moss"), "the email lists the lines");
       assert(sent[0].html.includes("$76.64"), "the email has the total");
-      assert(sent[0].html.includes(`https://store.test/orders/${order.token}`), "the email links to the order");
+      assert(sent[0].html.includes(`https://store.test/order/${order.token}`), "the email links to the order");
       assert(!sent[0].html.includes("<body"), "the email has no body tag");
     });
 

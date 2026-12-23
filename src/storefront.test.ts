@@ -236,9 +236,9 @@ test("storefront", () => {
     const page = new CheckoutReturn({ data: failed }).toHtml();
 
     equal(failed.message, "We could not confirm your payment.");
-    equal(failed.orderUrl, `/orders/${order.token}`);
+    equal(failed.orderUrl, `/order/${order.token}`);
     assert(page.includes("We could not confirm your payment."), "the page says so");
-    assert(page.includes(`href='/orders/${order.token}'`), "the page links to the order");
+    assert(page.includes(`href='/order/${order.token}'`), "the page links to the order");
     equal(findOrderByToken(order.token).paymentStatus, PaymentStatus.Pending);
 
     const missing = throws(() => checkoutReturnLoad(request({}, {}), RESPONSE));

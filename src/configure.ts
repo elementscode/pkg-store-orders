@@ -127,7 +127,7 @@ const DEFAULTS: Required<StoreOrdersOptions> = {
   path: "/orders",
   checkoutPath: "/checkout",
   accountPath: "/account/orders",
-  confirmationPath: "/orders",
+  confirmationPath: "/order",
   cartPath: "/cart",
   shopPath: "",
   appUrl: "",
