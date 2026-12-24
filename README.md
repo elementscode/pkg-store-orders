@@ -79,21 +79,23 @@ export default function route(req: Request, res: Response) {
 ```
 
 ```ehtml app/pages/checkout/template.ehtml
-import "#app/shared/styles/page.css";
+import "./style.css";
 import type { CheckoutData } from "@elements/store-orders/pages/checkout";
 import { Checkout } from "@elements/store-orders/pages/checkout/template";
 
 <html lang="en" (data: CheckoutData)>
-  <head>
-    <title>{data.title}</title>
-  </head>
+  <head><title>{data.title}</title></head>
   <body>
     <Checkout {data} links={{ cart: null }} />
   </body>
 </html>
 ```
 
-Every page has the same two files. `load` is the default export of
+```css app/pages/checkout/style.css
+@import "#app/shared/styles/page.css";
+```
+
+Every page has the same three files. `load` is the default export of
 `@elements/store-orders/pages/<folder>`, which also exports the data type,
 and `<folder>/template` exports the tag. The tag is the folder's name in
 Pascal case and the data type adds `Data`: `<AccountOrders>` and
