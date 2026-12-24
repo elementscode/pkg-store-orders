@@ -141,7 +141,7 @@ function submitFilters(e: Event): void {
         <ButtonLink
           slot="actions"
           variant="ghost"
-          href={listQuery({})}
+          href="?"
           disabled={!hasFilter(data.filter)}
         >
           Clear
@@ -185,7 +185,7 @@ function submitFilters(e: Event): void {
         </table>
       </Table>
 
-      <ButtonLink e:if={hasFilter(data.filter)} slot="empty" href={listQuery({})}>
+      <ButtonLink e:if={hasFilter(data.filter)} slot="empty" href="?">
         Clear the filters
       </ButtonLink>
     </TableFrame>

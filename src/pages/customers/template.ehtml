@@ -56,7 +56,7 @@ import { counted, formatDay, formatMoney, listQuery } from "../../models";
         <ButtonLink
           slot="actions"
           variant="ghost"
-          href={listQuery({})}
+          href="?"
           disabled={data.query === ""}
         >
           Clear
@@ -92,7 +92,7 @@ import { counted, formatDay, formatMoney, listQuery } from "../../models";
         </table>
       </Table>
 
-      <ButtonLink e:if={data.query !== ""} slot="empty" href={listQuery({})}>
+      <ButtonLink e:if={data.query !== ""} slot="empty" href="?">
         Clear the search
       </ButtonLink>
     </TableFrame>
