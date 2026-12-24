@@ -1,4 +1,4 @@
-import { db } from "@elements/app";
+import { db, session } from "@elements/app";
 import { configure, StoreOrdersHooks } from "./configure";
 import { Address, Order, OrderLineInput, PaidResult, PaymentUrls, ShippingRate } from "./models";
 import { saveShippingRate, saveTaxRate } from "./rates";
@@ -215,7 +215,11 @@ export function strayAddresses(page: string): string[] {
     .filter((address) => !/^(\?|mailto:|https:\/\/|\/t-)/.test(address));
 }
 
-/** Sets hooks that allow every action, with any others a test passes. */
+/**
+ * Signs a user in to the test's session and sets hooks that allow every
+ * action, with any others a test passes.
+ */
 export function allowAll(hooks: StoreOrdersHooks = {}): void {
+  session.login(crypto.randomUUID());
   configure({ storeName: "Kiln" }, { authorize: () => true, paymentUrls: returnUrls, ...hooks });
 }

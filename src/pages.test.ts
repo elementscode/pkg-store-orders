@@ -1,4 +1,4 @@
-import { NotFoundError, Request, Response, test, assert, equal, throws } from "@elements/app";
+import { NotFoundError, Request, Response, session, test, assert, equal, throws } from "@elements/app";
 import { configure } from "./configure";
 import { Carrier, StoreOrdersAction, lastPage, pageNumber } from "./models";
 import orderLoad from "./pages/order";
@@ -122,6 +122,8 @@ test("merchant pages", () => {
   });
 
   test("the order page leaves out the buttons of actions the hook refuses", () => {
+    session.login(crypto.randomUUID());
+
     configure({}, {
       authorize: (action) => action === StoreOrdersAction.Read,
     });

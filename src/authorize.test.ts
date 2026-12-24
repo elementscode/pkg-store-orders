@@ -1,7 +1,9 @@
-import { ForbiddenError, Request, Response, test, assert, equal, throws } from "@elements/app";
+import { ForbiddenError, Request, Response, session, test, assert, equal, throws } from "@elements/app";
 import { allows, authorize, configure } from "./configure";
 import { Carrier, StoreOrdersAction } from "./models";
-import { listOrders } from "./orders";
+import { findOrder, listOrders } from "./orders";
+import { listShippingRates } from "./rates";
+import * as rpcs from "./rpc";
 import accountOrderLoad from "./pages/account-order";
 import accountOrdersLoad from "./pages/account-orders";
 import checkoutLoad from "./pages/checkout";
@@ -127,7 +129,62 @@ test("authorize, settings and customers", () => {
     }
   });
 
+  test("with nobody signed in and a hook that allows everyone, only the Shop functions reach the hook, and nothing is written", () => {
+    const place = makePlace();
+    const paid = makePaidOrder(place);
+    const asked: StoreOrdersAction[] = [];
+
+    configure({}, {
+      authorize: (action) => {
+        asked.push(action);
+
+        return true;
+      },
+    });
+
+    const named = everyGuarded().map(([name]) => name);
+
+    // Every @rpc function of the package is in the table, so a new one
+    // cannot be left out of this test.
+    for (const name of Object.keys(rpcs)) {
+      assert(named.includes(name), `${name} is an rpc this test does not call`);
+    }
+
+    const staff: Record<string, () => unknown> = {
+      ...GUARDED[StoreOrdersAction.ReadOwn],
+      ...GUARDED[StoreOrdersAction.Read],
+      ...GUARDED[StoreOrdersAction.ManageSettings],
+      fulfillOrder: () => fulfillOrder(paid.id, { carrier: Carrier.Ups }),
+      refundOrder: () => refundOrder(paid.id, { reason: "", restock: false }),
+      updateShippingRate: () => updateShippingRate({ id: place.express.id, name: "Changed", priceCents: 1 }),
+      deleteShippingRate: () => deleteShippingRate(place.express.id),
+    };
+
+    for (const [name, call] of Object.entries(staff)) {
+      const error = throws(call);
+
+      assert(error instanceof ForbiddenError, `${name}: got ${error}`);
+      equal(error.message, "");
+    }
+
+    equal(asked, []);
+
+    for (const action of ACTIONS) {
+      equal(allows(action), action === StoreOrdersAction.Shop);
+    }
+
+    const after = findOrder(paid.id);
+    const rate = listShippingRates().find((each) => each.id === place.express.id);
+
+    equal(after.fulfillments.length, 0);
+    equal(after.refunds.length, 0);
+    equal(rate?.name, "Express");
+    equal(rate?.priceCents, 2500);
+  });
+
   test("a hook that refuses one action refuses exactly the functions of that action", () => {
+    session.login(crypto.randomUUID());
+
     for (const refusedAction of ACTIONS) {
       configure({}, { authorize: (action) => action !== refusedAction });
 
@@ -155,6 +212,7 @@ test("authorize, settings and customers", () => {
   });
 
   test("an async hook that returns true is allowed", () => {
+    session.login(crypto.randomUUID());
     configure({}, { authorize: async () => true });
 
     authorize(StoreOrdersAction.Read);
@@ -199,6 +257,8 @@ test("authorize, settings and customers", () => {
   test("the hook's own error passes through unchanged", () => {
     class SignInFirst extends Error {}
 
+    session.login(crypto.randomUUID());
+
     configure({}, {
       authorize: () => {
         throw new SignInFirst("sign in");
@@ -235,7 +295,7 @@ test("authorize, settings and customers", () => {
   });
 
   test("the shipping rates page has a row for each rate and a row that adds one", () => {
-    configure({}, { authorize: () => true });
+    allowAll();
 
     const place = makePlace();
     const data = shippingRatesLoad(REQUEST, RESPONSE);
@@ -248,7 +308,7 @@ test("authorize, settings and customers", () => {
   });
 
   test("the rpc functions of the shipping rates page save and remove a rate", () => {
-    configure({}, { authorize: () => true });
+    allowAll();
 
     const saved = updateShippingRate({ name: "Courier", countries: ["XG"], priceCents: 1900 });
     const rate = saved.find((each) => each.name === "Courier" && each.countries[0] === "XG");
@@ -258,7 +318,7 @@ test("authorize, settings and customers", () => {
   });
 
   test("the tax rates page has a row for each rate, and its rpc functions save and remove one", () => {
-    configure({}, { authorize: () => true });
+    allowAll();
 
     const region = crypto.randomUUID().slice(0, 8).toUpperCase();
     const saved = updateTaxRate({ country: "XH", region, name: "Harbor tax", rateBasisPoints: 825 });

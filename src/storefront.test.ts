@@ -1,10 +1,12 @@
 import {
   AuthError,
+  ForbiddenError,
   NotFoundError,
   Request,
   Response,
   ValidationError,
   db,
+  session,
   test,
   assert,
   equal,
@@ -56,11 +58,19 @@ function request(params: Record<string, string>, query: Record<string, string> =
    its own, so no test finds the waiting order of another. */
 let cart = "";
 
-/* Hooks of a store whose cart holds the lines given, with every action allowed. */
+/* Hooks of a store whose cart holds the lines given, with every action
+   allowed. A test that passes a currentUserId hook has that user signed in
+   to its session, as an app's hook answers the session's user. With none
+   the shopper is a guest. */
 function shop(lines: OrderLineInput[], hooks: StoreOrdersHooks = {}): void {
   const token = `cart-${crypto.randomUUID()}`;
+  const user = hooks.currentUserId ? hooks.currentUserId() : null;
 
   cart = token;
+
+  if (typeof user === "string") {
+    session.login(user);
+  }
 
   configure(
     { storeName: "Kiln", supportEmail: "help@store.test" },
@@ -832,14 +842,20 @@ test("storefront", () => {
     equal(after.form.country, place.country);
   });
 
-  test("the account pages refuse when nobody is signed in", () => {
+  test("the account pages refuse when nobody is signed in, and when the app names no user", () => {
     shop([], { currentUserId: () => null });
 
     const list = throws(() => accountOrdersLoad(request({}), RESPONSE));
     const one = throws(() => accountOrderLoad(request({ number: "1001" }), RESPONSE));
 
-    assert(list instanceof AuthError, `got ${list}`);
-    assert(one instanceof AuthError, `got ${one}`);
+    assert(list instanceof ForbiddenError, `got ${list}`);
+    assert(one instanceof ForbiddenError, `got ${one}`);
+
+    // A session with a user whose id the app's hook does not answer.
+    session.login(crypto.randomUUID());
+
+    assert(throws(() => accountOrdersLoad(request({}), RESPONSE)) instanceof AuthError);
+    assert(throws(() => accountOrderLoad(request({ number: "1001" }), RESPONSE)) instanceof AuthError);
   });
 
   test("a customer with no orders sees a link to the shop", () => {

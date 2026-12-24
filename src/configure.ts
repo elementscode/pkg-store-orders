@@ -1,4 +1,4 @@
-import { ForbiddenError, Request } from "@elements/app";
+import { ForbiddenError, Request, session } from "@elements/app";
 import {
   Fulfillment,
   Order,
@@ -139,6 +139,18 @@ const DEFAULTS: Required<StoreOrdersOptions> = {
   supportEmail: "",
 };
 
+/*
+ * The actions a person who is not signed in may be allowed by the app's
+ * hook. Shop is the one: a guest checks out, pays, and opens their order by
+ * the random token in its link. The checkout's `@rpc` functions act only on
+ * the cart whose signed token the browser sends, and the confirmation page
+ * only on the order whose token it is given. The hook is still asked.
+ * ReadOwn needs a user, and Read, Fulfill, Refund and ManageSettings are
+ * the merchant's: the package refuses all five with nobody signed in
+ * before the hook is asked.
+ */
+const PUBLIC_ACTIONS: StoreOrdersAction[] = [StoreOrdersAction.Shop];
+
 let options: Required<StoreOrdersOptions> = DEFAULTS;
 
 let hooks: StoreOrdersHooks = {};
@@ -172,7 +184,9 @@ function missing(name: string): Error {
 
 /**
  * Throws unless the app's `authorize` hook returns `true` for the action.
- * No hook, `false`, no return value and any other value all refuse. The
+ * No hook, `false`, no return value and any other value all refuse. With
+ * nobody signed in, every action but Shop is refused and the hook is not
+ * asked. The
  * hook's answer is waited for, so a hook that reads the user's roles from
  * the database refuses before anything is loaded or written. An error the
  * hook throws, such as an AuthError that sends a signed-out person to sign
@@ -187,6 +201,11 @@ export function authorize(action: StoreOrdersAction): void {
 
 /** @server */
 export async function authorizeAsync(action: StoreOrdersAction): Promise<void> {
+  // Nobody is signed in: the package refuses, and the hook is not asked.
+  if (!PUBLIC_ACTIONS.includes(action) && !session.isLoggedIn()) {
+    throw new ForbiddenError();
+  }
+
   if (!hooks.authorize) {
     throw new ForbiddenError(
       "@elements/store-orders: pass an authorize function to storeOrders.configure() to allow access.",
