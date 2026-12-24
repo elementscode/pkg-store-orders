@@ -1,6 +1,15 @@
 @layer reset, tokens, base, components, templates, utilities, overrides;
 
 @layer templates {
+  /* The page is one column in the middle of the page, as wide as the form
+     under the list: a section's heading, the space after it and its
+     fields. */
+  .store-orders-rates {
+    width: 100%;
+    max-width: calc(16rem + var(--space-8) + var(--container-lg));
+    margin-inline: auto;
+  }
+
   /* The price of a rate, written before the row's buttons. Its digits are
      one width and it keeps room for "No charge", so the prices of every
      row end at one edge. */
