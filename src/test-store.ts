@@ -14,8 +14,18 @@ export interface Place {
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
+/* The letter the next place takes. It starts at a random letter and moves
+   on one with each place, so two places made in one test never have the
+   same country. A random letter for each place gave both places of a test
+   one country once in 26 runs, and each then had the other's rates. */
+let nextLetter = Math.floor(Math.random() * LETTERS.length);
+
 function letter(): string {
-  return LETTERS[Math.floor(Math.random() * LETTERS.length)];
+  const taken = LETTERS[nextLetter];
+
+  nextLetter = (nextLetter + 1) % LETTERS.length;
+
+  return taken;
 }
 
 /**
