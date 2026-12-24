@@ -1,6 +1,6 @@
 {
   name: "@elements/store-orders",
-  description: "Orders for a store: the checkout, payment through the app's payment hooks, shipments, refunds, shipping and tax rates, two order emails, and the merchant's and the customer's order pages.",
+  description: "Checkout and orders for an online store or e-commerce shop: payment through the app's payment hooks, shipments, refunds, shipping and tax rates, and the merchant's and the shopper's order pages.",
   version: "0.1.0",
 
   package: {
