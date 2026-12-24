@@ -249,31 +249,30 @@ see Hooks.
 
 ## Exports
 
-Server functions of `@elements/store-orders`. None calls `authorize`: the
-pages and their `@rpc` functions do.
+Server functions of `@elements/store-orders`.
 
-| Function | What it does |
-|---|---|
-| `quote(input: QuoteInput): Quote` | Prices lines for a country and region: the shipping rates that apply, the shipping line, each tax line and the total. Shipping and tax come only from the rows of the `shipping-rates` and `tax-rates` pages. |
-| `placeOrder(input: PlaceOrderInput): Order` | Writes the order and the `placed` event and calls `onPlaced`, in one transaction. `shippingRateId` names a rate that ships to the address. `at` dates a historical order. It checks no price and no stock and takes no payment. |
-| `placeCartOrder(input: PlaceOrderInput): Order` | The order a checkout continues to payment with. When the cart of `cartToken` has an order waiting for payment with the same buyer, address, lines, shipping rate and total, it returns that order and writes nothing. Otherwise it cancels the waiting order and places a new one. |
-| `pendingOrderOfCart(cartToken: string): Order \| null` | The newest order of a cart that is neither paid nor canceled. |
-| `beginPayment(orderId: string): { url: string }` | Calls `paymentUrls` and `startPayment` and returns the payment page's address. It throws unless the app passed both hooks. |
-| `confirmReturn(token: string, vendorId: string): Order` | Calls `confirmPayment`, and `recordPayment` when the hook says the payment was made. |
-| `recordPayment(orderId: string, paid: PaidResult, at?: Date, opts?: { notify?: boolean }): Order` | Records a payment the app reports, and moves no money. It marks the order paid, adds the event, deletes the checkout draft of the order's cart and calls `onPaid` in one transaction, then calls `onConfirmationEmail`. An amount that is not the order's total is refused. Recording the same `vendorId` twice changes nothing, so a vendor's webhook and the return page can both call it. `notify: false` sends no email. |
-| `cancelOrder(orderId: string, at?: Date): Order` | Cancels an unpaid order and calls `onCanceled`. A paid order is refused. No job cancels an order whose payment never arrives: the app calls `cancelOrder`. |
-| `fulfill(orderId: string, input: FulfillInput): Fulfillment` | Records a shipment and calls `onFulfilled`, then `onShippedEmail`. With no `lines` it ships every unit left. It buys no label. |
-| `refund(orderId: string, input: RefundInput): Refund` | Checks the amount left of the payment, calls `refundPayment`, writes the refund and calls `onRefunded`. With no `lines` and no `amountCents` it refunds the amount left, and with `lines` alone the lines' amounts plus their tax. Units go back into stock only in the app's `onRefunded`. |
-| `findOrder(id)`, `findOrderByNumber(number)`, `findOrderByToken(token)` | One order, or `NotFoundError`. |
-| `listOrders(filter?: OrderFilter): OrderList` | One page of orders, newest first, as `{ orders, total }`. The filter has `payment`, `fulfillment`, `query`, `userId`, `email`, `fromDay`, `toDay`, `limit` and `offset`. |
-| `ordersOfUser(userId: string): OrderSummary[]` | Every order of a user, newest first. |
-| `customers(filter?: CustomerFilter): CustomerList` | One row for each email address, as `{ customers, total }`. The filter has `query`, `limit` and `offset`. |
-| `orderFacts(fromDay, toDay): OrderFact[]`, `lineFacts(fromDay, toDay): LineFact[]` | A row for each order placed or paid, and for each line of an order paid, in the days given, on the app server's clock. `firstPaidOn` is the day of the first paid order of the order's email, which can be before the days given. |
-| `linkOrdersToUser(email: string, userId: string): number` | Gives the guest orders of an email address to a user. The app calls it after a shopper signs up. |
-| `saveShippingRate(input: ShippingRateInput): ShippingRate`, `listShippingRates()`, `removeShippingRate(id)` | Adds or changes a shipping rate, lists every rate, removes one. |
-| `saveTaxRate(input: TaxRateInput): TaxRate`, `listTaxRates()`, `removeTaxRate(id)` | Adds or changes a tax rate, lists every rate, removes one. |
-| `saveCheckoutDraft(cartToken, fields)`, `findCheckoutDraft(cartToken)`, `removeCheckoutDraft(cartToken)` | The checkout form of a cart as its shopper left it. |
-| `orderConfirmationData(order): OrderConfirmationData`, `orderShippedData(order, fulfillment): OrderShippedData` | The data of each email. |
+| Function | What it does | Access |
+|---|---|---|
+| `quote(input: QuoteInput): Quote` | Prices lines for a country and region: the shipping rates that apply, the shipping line, each tax line and the total. Shipping and tax come only from the rows of the `shipping-rates` and `tax-rates` pages. | the caller authorizes |
+| `placeOrder(input: PlaceOrderInput): Order` | Writes the order and the `placed` event and calls `onPlaced`, in one transaction. `shippingRateId` names a rate that ships to the address. `at` dates a historical order. It checks no price and no stock and takes no payment. | the caller authorizes |
+| `placeCartOrder(input: PlaceOrderInput): Order` | The order a checkout continues to payment with. When the cart of `cartToken` has an order waiting for payment with the same buyer, address, lines, shipping rate and total, it returns that order and writes nothing. Otherwise it cancels the waiting order and places a new one. | the caller authorizes |
+| `pendingOrderOfCart(cartToken: string): Order \| null` | The newest order of a cart that is neither paid nor canceled. | the caller authorizes |
+| `beginPayment(orderId: string): { url: string }` | Calls `paymentUrls` and `startPayment` and returns the payment page's address. It throws unless the app passed both hooks. | the caller authorizes |
+| `confirmReturn(token: string, vendorId: string): Order` | Calls `confirmPayment`, and `recordPayment` when the hook says the payment was made. | the caller authorizes |
+| `recordPayment(orderId: string, paid: PaidResult, at?: Date, opts?: { notify?: boolean }): Order` | Records a payment the app reports, and moves no money. It marks the order paid, adds the event, deletes the checkout draft of the order's cart and calls `onPaid` in one transaction, then calls `onConfirmationEmail`. An amount that is not the order's total is refused. Recording the same `vendorId` twice changes nothing, so a vendor's webhook and the return page can both call it. `notify: false` sends no email. | the caller authorizes |
+| `cancelOrder(orderId: string, at?: Date): Order` | Cancels an unpaid order and calls `onCanceled`. A paid order is refused. No job cancels an order whose payment never arrives: the app calls `cancelOrder`. | the caller authorizes |
+| `fulfill(orderId: string, input: FulfillInput): Fulfillment` | Records a shipment and calls `onFulfilled`, then `onShippedEmail`. With no `lines` it ships every unit left. It buys no label. | the caller authorizes |
+| `refund(orderId: string, input: RefundInput): Refund` | Checks the amount left of the payment, calls `refundPayment`, writes the refund and calls `onRefunded`. With no `lines` and no `amountCents` it refunds the amount left, and with `lines` alone the lines' amounts plus their tax. Units go back into stock only in the app's `onRefunded`. | the caller authorizes |
+| `findOrder(id)`, `findOrderByNumber(number)`, `findOrderByToken(token)` | One order, or `NotFoundError`. | the caller authorizes |
+| `listOrders(filter?: OrderFilter): OrderList` | One page of orders, newest first, as `{ orders, total }`. The filter has `payment`, `fulfillment`, `query`, `userId`, `email`, `fromDay`, `toDay`, `limit` and `offset`. | the caller authorizes |
+| `ordersOfUser(userId: string): OrderSummary[]` | Every order of a user, newest first. | the caller authorizes |
+| `customers(filter?: CustomerFilter): CustomerList` | One row for each email address, as `{ customers, total }`. The filter has `query`, `limit` and `offset`. | the caller authorizes |
+| `orderFacts(fromDay, toDay): OrderFact[]`, `lineFacts(fromDay, toDay): LineFact[]` | A row for each order placed or paid, and for each line of an order paid, in the days given, on the app server's clock. `firstPaidOn` is the day of the first paid order of the order's email, which can be before the days given. | the caller authorizes |
+| `linkOrdersToUser(email: string, userId: string): number` | Gives the guest orders of an email address to a user. The app calls it after a shopper signs up. | the caller authorizes |
+| `saveShippingRate(input: ShippingRateInput): ShippingRate`, `listShippingRates()`, `removeShippingRate(id)` | Adds or changes a shipping rate, lists every rate, removes one. | the caller authorizes |
+| `saveTaxRate(input: TaxRateInput): TaxRate`, `listTaxRates()`, `removeTaxRate(id)` | Adds or changes a tax rate, lists every rate, removes one. | the caller authorizes |
+| `saveCheckoutDraft(cartToken, fields)`, `findCheckoutDraft(cartToken)`, `removeCheckoutDraft(cartToken)` | The checkout form of a cart as its shopper left it. | the caller authorizes |
+| `orderConfirmationData(order): OrderConfirmationData`, `orderShippedData(order, fulfillment): OrderShippedData` | The data of each email. | reads no stored data |
 
 An order's tax is the rate of its country plus the rate of its region, each
 as its own tax line. A rate is charged on the lines and, when
