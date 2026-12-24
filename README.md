@@ -330,7 +330,10 @@ its region's tax rate is charged, and `placeOrder` refuses an address there
 with no region or another one. The maximum length of a name, a street line,
 a city, a region and a postal code is 200 characters, of an email address
 254, and of a cart's token 200. `placeOrder` refuses a longer part of an
-address and stores a control character in one as a space.
+address and stores a control character in one as a space. An order's email
+address is one mailbox, `name@domain`: `placeOrder` refuses a text with a
+comma, a semicolon, an angle bracket, a space or a control character in it,
+so each order email goes to one recipient.
 
 A hook is given an `Order`. Its money members are `subtotalCents`,
 `shippingCents`, `taxCents`, `totalCents`, `refundedCents`, `paidCents` and

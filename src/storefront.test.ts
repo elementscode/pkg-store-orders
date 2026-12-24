@@ -604,6 +604,71 @@ test("storefront", () => {
     equal(findCheckoutDraft(cart), null);
   });
 
+  test("a guest's email is one mailbox: a second address, a header line and a long text are refused, and nothing is placed or sent", () => {
+    const place = makePlace();
+    const victim = makeEmail();
+    const sent: string[] = [];
+
+    shop(twoLines(), {
+      confirmPayment: (vendorId, order) => ({ ...confirmedOf(order), vendorId }),
+      onConfirmationEmail: (data) => {
+        sent.push(data.to);
+      },
+    });
+
+    const refusedEmails = [
+      `${victim}, b@evil.test`,
+      `${victim}\nBcc: b@evil.test`,
+      `${victim}\r\nBcc: b@evil.test`,
+      `${victim}; b@evil.test`,
+      `Ada <${victim}>`,
+      `<${victim}>`,
+      `${victim} b@evil.test`,
+      `ada\u0000@test.dev`,
+      "ada@",
+      "@test.dev",
+      "ada",
+      `${"e".repeat(MOST_EMAIL)}@test.dev`,
+      `a@${".".repeat(200000)}@`,
+      `${"a@".repeat(100000)}`,
+    ];
+
+    const started = Date.now();
+
+    for (const email of refusedEmails) {
+      const refused = throws(() => checkoutPlace(cart, formFor(place, email)));
+
+      assert(refused instanceof ValidationError, `${email.slice(0, 40)}: got ${refused}`);
+      equal(refused.message, "That email address is not complete.");
+    }
+
+    assert(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
+
+    const direct = throws(() => {
+      placeOrder({
+        userId: null,
+        email: `${victim}, b@evil.test`,
+        shipping: addressIn(place),
+        shippingRateId: place.standard.id,
+        lines: twoLines(),
+      });
+    });
+
+    assert(direct instanceof ValidationError, `placeOrder: got ${direct}`);
+    equal(listOrders({ query: "evil.test" }).total, 0);
+    equal(listOrders({ email: victim }).total, 0);
+    equal(sent, []);
+
+    // One address, with the spaces a form leaves around it, is taken as it is.
+    checkoutPlace(cart, formFor(place, `  ${victim} `));
+
+    const order = listOrders({ email: victim }).orders[0];
+
+    equal(order.email, victim);
+    checkoutReturnLoad(request({}, { order: findOrder(order.id).token, reference: "pay_1" }), RESPONSE);
+    equal(sent, [victim]);
+  });
+
   test("a part of an address is at most 200 characters and one line of text", () => {
     const place = makePlace();
     const email = makeEmail();

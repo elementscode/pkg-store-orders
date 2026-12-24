@@ -15,6 +15,7 @@ import {
   storeOrdersOptions,
 } from "./configure";
 import { removeCheckoutDraft } from "./drafts";
+import { isOneEmailAddress } from "./email-address";
 import { orderConfirmationData, orderShippedData } from "./email-data";
 import {
   Address,
@@ -26,6 +27,7 @@ import {
   FulfillInput,
   LineQuantity,
   MOST_ADDRESS_FIELD,
+  MOST_EMAIL,
   Order,
   OrderEventKind,
   OrderLineInput,
@@ -280,7 +282,15 @@ function addEvent(
  * @server
  */
 export function placeOrder(input: PlaceOrderInput): Order {
-  const email = typeof input.email === "string" ? input.email.trim() : "";
+  const sent = typeof input.email === "string" ? input.email : "";
+
+  // The length is checked before the text is read. A form may leave a few
+  // spaces around an address, and nothing longer than that is trimmed.
+  if (sent.length > MOST_EMAIL + 64) {
+    throw new ValidationError("That email address is not complete.");
+  }
+
+  const email = sent.trim();
   const shipping = cleanAddress(input.shipping);
   const billing = input.billing ? cleanAddress(input.billing) : null;
 
@@ -288,7 +298,9 @@ export function placeOrder(input: PlaceOrderInput): Order {
     throw new ValidationError("An order has an email address.");
   }
 
-  if (!email.includes("@")) {
+  // The confirmation and the shipping email are sent to this address, so it
+  // is one mailbox and nothing else: "a@x.test, b@y.test" is refused.
+  if (!isOneEmailAddress(email)) {
     throw new ValidationError("That email address is not complete.");
   }
 
