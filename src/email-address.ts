@@ -5,15 +5,18 @@ import { MOST_EMAIL } from "./models";
    paragraph separators, the wide spaces and the byte order mark. */
 const WIDE_SPACES = [0x85, 0xa0, 0x1680, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff];
 
+/* The characters , ; < > ( ) [ ] " \ and :, which start a second address,
+   a name, a comment, a quoted part or a header. */
+const MARKS = [0x2c, 0x3b, 0x3c, 0x3e, 0x28, 0x29, 0x5b, 0x5d, 0x22, 0x5c, 0x3a];
+
 /* Whether a character can be no part of one plain mailbox: a control
-   character, a space of any kind, or one of , ; < > which start a second
-   address, a name or a header. */
+   character, a space of any kind, or one of the marks. */
 function isRefused(code: number): boolean {
   if (code <= 0x20 || code === 0x7f) {
     return true;
   }
 
-  if (code === 0x2c || code === 0x3b || code === 0x3c || code === 0x3e) {
+  if (MARKS.includes(code)) {
     return true;
   }
 
