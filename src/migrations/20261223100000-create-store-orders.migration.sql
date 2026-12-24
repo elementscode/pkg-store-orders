@@ -14,59 +14,6 @@
 
 create schema if not exists storeOrders;
 
-do $$
-begin
-  create type storeOrders.addressKind as enum ('shipping', 'billing');
-exception
-  when duplicate_object then null;
-end;
-$$;
-
--- other is a carrier with no tracking page the package knows.
-do $$
-begin
-  create type storeOrders.carrier as enum ('ups', 'usps', 'fedex', 'dhl', 'other');
-exception
-  when duplicate_object then null;
-end;
-$$;
-
--- The steps of an order's timeline. emailSent is a message to the customer,
--- and note is a line a person or the package wrote.
-do $$
-begin
-  create type storeOrders.orderEventKind as enum (
-    'placed',
-    'paid',
-    'fulfilled',
-    'refunded',
-    'canceled',
-    'emailSent',
-    'note'
-  );
-exception
-  when duplicate_object then null;
-end;
-$$;
-
--- The two statuses are computed by the orderTotals view. They are types so
--- a filter names a status the database knows.
-do $$
-begin
-  create type storeOrders.paymentStatus as enum ('pending', 'paid', 'partiallyRefunded', 'refunded');
-exception
-  when duplicate_object then null;
-end;
-$$;
-
-do $$
-begin
-  create type storeOrders.fulfillmentStatus as enum ('unfulfilled', 'partial', 'fulfilled');
-exception
-  when duplicate_object then null;
-end;
-$$;
-
 create or replace function storeOrders.touchUpdatedAt()
 returns trigger
 language plpgsql
@@ -163,7 +110,12 @@ create table if not exists storeOrders.addresses (
   createdAt timestamptz not null default now(),
   updatedAt timestamptz not null default now(),
   orderId uuid not null references storeOrders.orders (id) on delete cascade,
-  kind storeOrders.addressKind not null,
+
+  -- The list is the values of AddressKind in src/models.ts.
+  kind text not null constraint addressesKindCheck check (
+    kind in ('shipping', 'billing')
+  ),
+
   name text not null check (name <> ''),
   line1 text not null check (line1 <> ''),
   line2 text check (line2 <> ''),
@@ -237,7 +189,13 @@ create table if not exists storeOrders.fulfillments (
   createdAt timestamptz not null default now(),
   updatedAt timestamptz not null default now(),
   orderId uuid not null references storeOrders.orders (id) on delete cascade,
-  carrier storeOrders.carrier not null,
+
+  -- other is a carrier with no tracking page the package knows. The list is
+  -- the values of Carrier in src/models.ts.
+  carrier text not null constraint fulfillmentsCarrierCheck check (
+    carrier in ('ups', 'usps', 'fedex', 'dhl', 'other')
+  ),
+
   trackingNumber text check (trackingNumber <> ''),
   shippedAt timestamptz not null default now()
 );
@@ -318,7 +276,14 @@ create table if not exists storeOrders.events (
   createdAt timestamptz not null default now(),
   updatedAt timestamptz not null default now(),
   orderId uuid not null references storeOrders.orders (id) on delete cascade,
-  kind storeOrders.orderEventKind not null,
+
+  -- The steps of an order's timeline. emailSent is a message to the
+  -- customer, and note is a line a person or the package wrote. The list is
+  -- the values of OrderEventKind in src/models.ts.
+  kind text not null constraint eventsKindCheck check (
+    kind in ('placed', 'paid', 'fulfilled', 'refunded', 'canceled', 'emailSent', 'note')
+  ),
+
   occurredAt timestamptz not null default now(),
 
   -- The id of the app's user who did it, such as an identity.users.id. Null
@@ -560,6 +525,9 @@ create or replace trigger checkoutDraftsTouchUpdatedAt
 --
 -- An order is fulfilled when it has shipped something and no unit is left
 -- to ship: every unit of every line was shipped or refunded.
+--
+-- paymentStatus is one of the values of PaymentStatus in src/models.ts, and
+-- fulfillmentStatus one of the values of FulfillmentStatus. Both are text.
 create or replace view storeOrders.orderTotals as
 select
   o.id,
@@ -590,14 +558,14 @@ select
       when s.refundedCents >= o.paidCents then 'refunded'
       else 'partiallyRefunded'
     end
-  )::storeOrders.paymentStatus as paymentStatus,
+  ) as paymentStatus,
   (
     case
       when s.fulfilledUnits = 0 then 'unfulfilled'
       when s.openUnits = 0 then 'fulfilled'
       else 'partial'
     end
-  )::storeOrders.fulfillmentStatus as fulfillmentStatus
+  ) as fulfillmentStatus
 from storeOrders.orders o
 cross join lateral (
   select

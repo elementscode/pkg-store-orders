@@ -3,9 +3,9 @@ import {
   AddressKind,
   CARRIERS,
   Carrier,
-  FULFILLMENT_STATUSES,
+  FulfillmentStatus,
   OrderEventKind,
-  PAYMENT_STATUSES,
+  PaymentStatus,
 } from "./models";
 import { saveShippingRate, saveTaxRate } from "./rates";
 import { fulfill, refund } from "./services";
@@ -28,15 +28,160 @@ function refused(run: () => unknown, words: string): void {
   assert(error.message.includes(words), `expected "${words}", got ${error}`);
 }
 
+/*
+ * Each column that holds one of a list of values: the column, its check
+ * constraint under the name Postgres stores, which is the migration's name
+ * in snake_case, and the TypeScript enum that is the list.
+ */
+const VALUE_COLUMNS = [
+  {
+    column: "storeOrders.addresses.kind",
+    constraint: "addresses_kind_check",
+    values: Object.values(AddressKind) as string[],
+  },
+  {
+    column: "storeOrders.fulfillments.carrier",
+    constraint: "fulfillments_carrier_check",
+    values: Object.values(Carrier) as string[],
+  },
+  {
+    column: "storeOrders.events.kind",
+    constraint: "events_kind_check",
+    values: Object.values(OrderEventKind) as string[],
+  },
+];
+
+/*
+ * Each status the orderTotals view computes: the view's column under the
+ * name Postgres stores, and the TypeScript enum that is the list. A view
+ * has no check constraint, so the values are read from its definition.
+ */
+const VIEW_COLUMNS = [
+  {
+    column: "payment_status",
+    values: Object.values(PaymentStatus) as string[],
+  },
+  {
+    column: "fulfillment_status",
+    values: Object.values(FulfillmentStatus) as string[],
+  },
+];
+
+/*
+ * The values each check constraint of the package's tables allows, by the
+ * constraint's stored name, in the order the migration lists them. The
+ * tables are named in the query, because Elements converts a name written
+ * in the SQL and passes a ${} value as it is.
+ */
+function allowedValues(): Record<string, string[]> {
+  const rows = db.query<{ name: string; definition: string }>`
+    select
+      held.conname as name,
+      pg_get_constraintdef(held.oid) as definition
+    from pg_constraint as held
+    where
+      held.contype = 'c'
+      and held.conrelid in (
+        'storeOrders.addresses'::regclass,
+        'storeOrders.fulfillments'::regclass,
+        'storeOrders.events'::regclass
+      )
+  `.all();
+
+  const allowed: Record<string, string[]> = {};
+
+  for (const row of rows) {
+    allowed[row.name] = [...row.definition.matchAll(/'((?:[^']|'')*)'::text/g)].map((found) => found[1]);
+  }
+
+  return allowed;
+}
+
+/*
+ * The values the orderTotals view can give one of its status columns: the
+ * text values of the case expression Postgres stores for the column.
+ */
+function computedValues(column: string): string[] {
+  const view = db.query<{ definition: string }>`
+    select pg_get_viewdef('storeOrders.orderTotals'::regclass) as definition
+  `.firstOrThrow().definition;
+
+  const computed = new RegExp(`CASE((?:(?!CASE)[\\s\\S])*?)END AS ${column}\\b`).exec(view);
+
+  if (!computed) {
+    return [];
+  }
+
+  return [...computed[1].matchAll(/'((?:[^']|'')*)'::text/g)].map((found) => found[1]);
+}
+
 test("schema", () => {
-  test("every label of each enum type round trips", () => {
+  test("each check constraint allows exactly the values of its TypeScript enum", () => {
+    const constraints = allowedValues();
+
+    for (const each of VALUE_COLUMNS) {
+      const allowed = constraints[each.constraint] ?? [];
+      const where = `${each.column} (${each.constraint})`;
+
+      for (const value of each.values) {
+        equal(allowed.includes(value), true, `${where} does not allow "${value}", a value of the enum`);
+      }
+
+      for (const value of allowed) {
+        equal(each.values.includes(value), true, `${where} allows "${value}", which the enum does not have`);
+      }
+
+      equal(allowed, each.values, `${where} lists its values in another order than the enum`);
+    }
+  });
+
+  test("each status of the orderTotals view is computed as exactly the values of its TypeScript enum", () => {
+    for (const each of VIEW_COLUMNS) {
+      const computed = computedValues(each.column);
+      const where = `storeOrders.orderTotals.${each.column}`;
+
+      for (const value of each.values) {
+        equal(computed.includes(value), true, `${where} is never "${value}", a value of the enum`);
+      }
+
+      for (const value of computed) {
+        equal(each.values.includes(value), true, `${where} can be "${value}", which the enum does not have`);
+      }
+
+      equal(computed.length, each.values.length, `${where} computes a value twice`);
+    }
+  });
+
+  test("every value of each list is stored and read back as written", () => {
     allowAll();
 
     const order = makeOrder(makePlace());
 
+    db.query`
+      delete from storeOrders.addresses
+      where orderId = ${order.id}
+    `;
+
     for (const kind of [AddressKind.Shipping, AddressKind.Billing]) {
       const row = db.query<{ kind: string }>`
-        select ${kind}::storeOrders.addressKind as kind
+        insert into storeOrders.addresses (
+          orderId,
+          kind,
+          name,
+          line1,
+          city,
+          postalCode,
+          country
+        ) values (
+          ${order.id},
+          ${kind},
+          'Ada Park',
+          '1 Main St',
+          'Oakland',
+          '94607',
+          'US'
+        )
+        returning kind
       `.firstOrThrow();
 
       equal(row.kind, kind);
@@ -49,7 +194,7 @@ test("schema", () => {
           carrier
         ) values (
           ${order.id},
-          ${carrier}::storeOrders.carrier
+          ${carrier}
         )
         returning carrier
       `.firstOrThrow();
@@ -64,33 +209,45 @@ test("schema", () => {
           kind
         ) values (
           ${order.id},
-          ${kind}::storeOrders.orderEventKind
+          ${kind}
         )
         returning kind
       `.firstOrThrow();
 
       equal(row.kind, kind);
     }
-
-    for (const status of PAYMENT_STATUSES) {
-      const row = db.query<{ status: string }>`
-        select ${status}::storeOrders.paymentStatus as status
-      `.firstOrThrow();
-
-      equal(row.status, status);
-    }
-
-    for (const status of FULFILLMENT_STATUSES) {
-      const row = db.query<{ status: string }>`
-        select ${status}::storeOrders.fulfillmentStatus as status
-      `.firstOrThrow();
-
-      equal(row.status, status);
-    }
   });
 
-  test("a label that is not in an enum type is refused", () => {
-    refused(() => db.query`select 'drone'::storeOrders.carrier`, "carrier");
+  test("a value outside the list is refused", () => {
+    allowAll();
+
+    const order = makeOrder(makePlace());
+
+    refused(() => db.query`
+      insert into storeOrders.fulfillments (
+        orderId,
+        carrier
+      ) values (
+        ${order.id},
+        'drone'
+      )
+    `, "fulfillments_carrier_check");
+
+    refused(() => db.query`
+      insert into storeOrders.events (
+        orderId,
+        kind
+      ) values (
+        ${order.id},
+        'lost'
+      )
+    `, "events_kind_check");
+
+    refused(() => db.query`
+      update storeOrders.addresses
+      set kind = 'home'
+      where orderId = ${order.id}
+    `, "addresses_kind_check");
   });
 
   test("an order's payment columns are all set or all null", () => {

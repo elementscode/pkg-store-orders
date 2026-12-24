@@ -456,15 +456,15 @@ The view `orderTotals` has one row for each order with `customerName`,
 `units`, `subtotalCents`, `taxCents`, `totalCents`, `refundedCents`,
 `paymentStatus` and `fulfillmentStatus`.
 
-## Enums
+## Values
 
-| TypeScript | Postgres | Labels |
+| Column | TypeScript enum | Values |
 |---|---|---|
-| `AddressKind` | `addressKind` | `shipping`, `billing` |
-| `Carrier` | `carrier` | `ups`, `usps`, `fedex`, `dhl`, `other` |
-| `OrderEventKind` | `orderEventKind` | `placed`, `paid`, `fulfilled`, `refunded`, `canceled`, `emailSent`, `note` |
-| `PaymentStatus` | `paymentStatus` | `pending`, `paid`, `partiallyRefunded`, `refunded` (computed) |
-| `FulfillmentStatus` | `fulfillmentStatus` | `unfulfilled`, `partial`, `fulfilled` (computed) |
+| `addresses.kind` | `AddressKind` | `shipping`, `billing` |
+| `fulfillments.carrier` | `Carrier` | `ups`, `usps`, `fedex`, `dhl`, `other` |
+| `events.kind` | `OrderEventKind` | `placed`, `paid`, `fulfilled`, `refunded`, `canceled`, `emailSent`, `note` |
+| `orderTotals.paymentStatus` | `PaymentStatus` | `pending`, `paid`, `partiallyRefunded`, `refunded` (computed) |
+| `orderTotals.fulfillmentStatus` | `FulfillmentStatus` | `unfulfilled`, `partial`, `fulfilled` (computed) |
 
 An order is `fulfilled` when at least one unit shipped and every unit of
 every line was shipped or refunded.

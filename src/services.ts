@@ -122,7 +122,7 @@ function insertAddresses(orderId: string, shipping: Address, billing: Address | 
   const rows = kinds.map(([kind, address]) => {
     return sql`(
       ${orderId}::uuid,
-      ${kind}::storeOrders.addressKind,
+      ${kind},
       ${address.name},
       ${address.line1},
       ${address.line2 ?? null},
@@ -217,7 +217,7 @@ function addEvent(
       note
     ) values (
       ${orderId},
-      ${kind}::storeOrders.orderEventKind,
+      ${kind},
       ${occurredAt},
       ${userId},
       ${note}
@@ -685,7 +685,7 @@ export function fulfill(orderId: string, input: FulfillInput): Fulfillment {
         shippedAt
       ) values (
         ${orderId},
-        ${input.carrier}::storeOrders.carrier,
+        ${input.carrier},
         ${trackingNumber},
         ${shippedAt}
       )

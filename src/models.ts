@@ -21,15 +21,21 @@ export enum StoreOrdersAction {
   ManageSettings,
 }
 
-/** Which address of an order a row is. The values are the labels of storeOrders.addressKind. */
+/**
+ * Which address of an order a row is. The values are the ones the check
+ * constraint addressesKindCheck allows in storeOrders.addresses.kind, and a
+ * test compares the two lists.
+ */
 export enum AddressKind {
   Shipping = "shipping",
   Billing = "billing",
 }
 
 /**
- * Who carries a shipment. The values are the labels of storeOrders.carrier.
- * Other is a carrier with no tracking page the package knows.
+ * Who carries a shipment. The values are the ones the check constraint
+ * fulfillmentsCarrierCheck allows in storeOrders.fulfillments.carrier, and a
+ * test compares the two lists. Other is a carrier with no tracking page the
+ * package knows.
  */
 export enum Carrier {
   Ups = "ups",
@@ -49,9 +55,10 @@ export const CARRIERS: Carrier[] = [
 ];
 
 /**
- * A step of an order's timeline. The values are the labels of
- * storeOrders.orderEventKind. EmailSent is a message to the customer, and
- * Note is a line a person or the package wrote.
+ * A step of an order's timeline. The values are the ones the check
+ * constraint eventsKindCheck allows in storeOrders.events.kind, and a test
+ * compares the two lists. EmailSent is a message to the customer, and Note
+ * is a line a person or the package wrote.
  */
 export enum OrderEventKind {
   Placed = "placed",
@@ -65,8 +72,9 @@ export enum OrderEventKind {
 
 /**
  * Where the money of an order stands, computed from its payment and its
- * refunds and never stored. The values are the labels of
- * storeOrders.paymentStatus.
+ * refunds and never stored. The values are the ones the view
+ * storeOrders.orderTotals computes as paymentStatus, and a test compares
+ * the two lists.
  */
 export enum PaymentStatus {
   Pending = "pending",
@@ -85,8 +93,9 @@ export const PAYMENT_STATUSES: PaymentStatus[] = [
 
 /**
  * How much of an order has shipped, computed from its fulfillments and never
- * stored. The values are the labels of storeOrders.fulfillmentStatus. An
- * order is fulfilled when something shipped and no unit is left to ship.
+ * stored. The values are the ones the view storeOrders.orderTotals computes
+ * as fulfillmentStatus, and a test compares the two lists. An order is
+ * fulfilled when something shipped and no unit is left to ship.
  */
 export enum FulfillmentStatus {
   Unfulfilled = "unfulfilled",

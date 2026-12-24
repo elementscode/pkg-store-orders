@@ -378,11 +378,11 @@ function conditionsOf(filter: OrderFilter): Sql {
   const query = (filter.query ?? "").trim();
 
   if (filter.payment) {
-    conditions.push(sql`o.paymentStatus = ${filter.payment}::storeOrders.paymentStatus`);
+    conditions.push(sql`o.paymentStatus = ${filter.payment}`);
   }
 
   if (filter.fulfillment) {
-    conditions.push(sql`o.fulfillmentStatus = ${filter.fulfillment}::storeOrders.fulfillmentStatus`);
+    conditions.push(sql`o.fulfillmentStatus = ${filter.fulfillment}`);
   }
 
   if (filter.userId) {
@@ -540,7 +540,7 @@ export function orderFacts(fromDay: string, toDay: string): OrderFact[] {
       o.taxCents,
       o.totalCents,
       o.refundedCents,
-      o.fulfillmentStatus = ${FulfillmentStatus.Fulfilled}::storeOrders.fulfillmentStatus as fulfilled
+      o.fulfillmentStatus = ${FulfillmentStatus.Fulfilled} as fulfilled
     from storeOrders.orderTotals o
     left join (
       select
