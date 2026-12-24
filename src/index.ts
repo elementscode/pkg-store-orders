@@ -29,6 +29,8 @@ export {
   placeCartOrder,
   placeOrder,
   recordPayment,
+  recordTestPayment,
   refund,
 } from "./services";
+export { NoPaymentProviderError, testPaymentOpen } from "./test-payment";
 export { orderConfirmationData, orderShippedData } from "./email-data";

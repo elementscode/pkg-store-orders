@@ -17,7 +17,9 @@ import shippingRatesLoad from "./pages/shipping-rates";
 import { ShippingRates } from "./pages/shipping-rates/template";
 import taxRatesLoad from "./pages/tax-rates";
 import { TaxRates } from "./pages/tax-rates/template";
+import testPaymentLoad from "./pages/test-payment";
 import {
+  checkoutPayTest,
   checkoutPlace,
   checkoutQuote,
   checkoutSaveDraft,
@@ -81,6 +83,8 @@ const GUARDED: Record<StoreOrdersAction, Record<string, () => unknown>> = {
     checkoutQuote: () => checkoutQuote(null, "US", null, null),
     checkoutPlace: () => checkoutPlace(null, FORM),
     checkoutSaveDraft: () => checkoutSaveDraft("cart-of-nobody", FIELDS),
+    "test-payment load": () => testPaymentLoad(REQUEST, RESPONSE),
+    checkoutPayTest: () => checkoutPayTest("token-of-no-order"),
   },
 
   [StoreOrdersAction.ReadOwn]: {

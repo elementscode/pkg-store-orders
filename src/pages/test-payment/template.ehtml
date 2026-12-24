@@ -1,0 +1,98 @@
+import "./style.css";
+import type { TestPaymentData, TestPaymentLinks } from "./index";
+import { redirect } from "@elements/app";
+import { Button, ButtonLink } from "@elements/ui/button";
+import { formatMoney } from "../../models";
+import { checkoutPayTest } from "../../rpc";
+import { OrderTotals } from "../../templates/order-totals";
+
+/** The state of the Pay button, and why it was refused or "". */
+interface PayState {
+  busy: boolean;
+  error: string;
+}
+
+/* Records the test payment, then leaves for the page the app named. The
+   button is ready again before the browser leaves. A second press while
+   the first is running does nothing, and one that reaches the server
+   records nothing more. */
+function pay(data: TestPaymentData, links: TestPaymentLinks, state: PayState): void {
+  if (state.busy) {
+    return;
+  }
+
+  state.busy = true;
+  state.error = "";
+
+  try {
+    checkoutPayTest(data.token);
+
+    state.busy = false;
+    redirect(links.paid(data.token));
+  } catch (e) {
+    state.error = (e as Error).message;
+    state.busy = false;
+  }
+}
+
+/**
+ * The whole content of the test payment page, which stands where a payment
+ * vendor's page would while the app passes no payment hooks. It says that
+ * no card is charged, shows the order and its total, and has two buttons.
+ * Pay records the payment and leads to `links.paid`. Cancel leads back to
+ * the checkout and writes nothing. data is what the page's load function
+ * returns.
+ */
+<TestPayment (
+  data: TestPaymentData,
+  links: TestPaymentLinks,
+  private state: PayState = { busy: false, error: "" },
+)>
+  <div class="store-orders-test-payment">
+    <p class="store-orders-test-payment-flag">Test payment: no card is charged</p>
+
+    <div class="store-orders-test-payment-body">
+      <h1 class="store-orders-test-payment-title">{`Order #${data.number}`}</h1>
+
+      <ul class="store-orders-test-payment-lines">
+        <li e:for={line of data.lines} e:key={(each) => each.id} class="store-orders-test-payment-line">
+          <div>
+            <p class="store-orders-test-payment-name">{line.title}</p>
+            <p class="store-orders-test-payment-soft">{line.variantTitle}</p>
+            <p class="store-orders-test-payment-soft">Quantity {line.quantity}</p>
+          </div>
+          <p class="store-orders-test-payment-amount">{formatMoney(line.amountCents, data.currency)}</p>
+        </li>
+      </ul>
+
+      <OrderTotals
+        subtotalCents={data.subtotalCents}
+        shippingCents={data.shippingCents}
+        shippingName={data.shippingRateName}
+        taxLines={data.taxLines}
+        totalCents={data.totalCents}
+        currency={data.currency}
+      />
+
+      <div class="store-orders-test-payment-actions">
+        <Button
+          e:if={!data.paid}
+          variant="primary"
+          block
+          loading={state.busy}
+          onclick={() => pay(data, links, state)}
+        >
+          {`Pay ${formatMoney(data.totalCents, data.currency)}`}
+        </Button>
+        <ButtonLink e:if={data.paid} variant="primary" block href={links.paid(data.token)}>
+          View your order
+        </ButtonLink>
+        <ButtonLink e:if={!data.paid} variant="ghost" block href={links.canceled(data.token)}>
+          Cancel
+        </ButtonLink>
+      </div>
+
+      <p class="store-orders-test-payment-error" role="alert">{state.error}</p>
+    </div>
+  </div>
+</TestPayment>

@@ -30,12 +30,6 @@ import * as auth from "@elements/auth";
 import * as storeOrders from "@elements/store-orders";
 import { StoreOrdersAction } from "@elements/store-orders/models";
 import { cartLines, cartLinesOfToken, cartToken } from "#app/shared/checkout-cart";
-import {
-  confirmPayment,
-  paymentUrls,
-  refundPayment,
-  startPayment,
-} from "#app/shared/test-payment";
 
 storeOrders.configure({}, {
   authorize: (action) => {
@@ -69,15 +63,15 @@ storeOrders.configure({}, {
   cartLines,
   cartToken,
   cartLinesOfToken,
-  paymentUrls,
-  startPayment,
-  confirmPayment,
-  refundPayment,
 });
 ```
 
-`authorize`, the three cart hooks and the payment hooks are required for a
-checkout. The two imported files are under Hooks. `Shop` is the checkout
+`authorize` and the three cart hooks are required for a checkout. The
+imported file is under Hooks. An app with no payment vendor passes no
+payment hook. In development its checkout leads to the test payment page,
+where Pay records the payment with no card. On a deploy machine
+`checkoutPlace` throws a `NoPaymentProviderError`, the test payment page is
+a 404 and no order can be paid. `Shop` is the checkout
 and an order's page by its token, which this hook opens to a shopper with
 no account. `ReadOwn` is the two account pages, which show a signed-in
 customer the orders placed under their own user id. The other actions need
@@ -94,9 +88,11 @@ import checkout from "#app/pages/checkout";
 import checkoutReturn from "#app/pages/checkout-return";
 import confirmation from "#app/pages/confirmation";
 import shippingRates from "#app/pages/shipping-rates";
+import testPayment from "#app/pages/test-payment";
 
 app.route("/checkout", checkout);
 app.route("/checkout/return", checkoutReturn);
+app.route("/checkout/test/:token", testPayment);
 app.route("/order/:token", confirmation);
 app.route("/b/shipping", shippingRates);
 ```
@@ -119,7 +115,13 @@ import { Checkout } from "@elements/store-orders/pages/checkout/template";
 <html lang="en" (data: CheckoutData)>
   <head><title>{data.title}</title></head>
   <body>
-    <Checkout {data} links={{ cart: null }} />
+    <Checkout
+      {data}
+      links={{
+        cart: null,
+        testPayment: (token) => `/checkout/test/${token}`,
+      }}
+    />
   </body>
 </html>
 ```
@@ -136,8 +138,9 @@ Pascal case and the data type adds `Data`: `<AccountOrders>` and
 
 | Folder | Route | `links` |
 |---|---|---|
-| `checkout` | `/checkout` | `cart: string \| null`, the app's cart page |
+| `checkout` | `/checkout` | `cart: string \| null`, the app's cart page, and `testPayment: (token: string) => string` |
 | `checkout-return` | `/checkout/return` | `order: (token: string) => string`, the confirmation page |
+| `test-payment` | `/checkout/test/:token` | ``{ paid: (token) => `/checkout/return?order=${token}`, canceled: (token) => `/checkout?canceled=${token}` }`` |
 | `confirmation` | `/order/:token` | `shop: string \| null`, the app's shop page |
 | `shipping-rates` | `/b/shipping` | none |
 | `tax-rates` | `/b/tax` | none |
@@ -193,43 +196,34 @@ The cart's Checkout button links to `/checkout`.
 
 ### Hooks
 
-**Payment.** This test payment pays every order the moment it is placed,
-with no vendor and no key:
+**Payment.** An app with a payment vendor passes four hooks, each of which
+calls the vendor. The package then starts and confirms every payment
+through them, and its test payment is closed.
 
-```ts app/shared/test-payment.ts
-import { getAppUrl } from "@elements/app";
-import type { Order, PaidResult, PaymentUrls, RefundResult } from "@elements/store-orders/models";
-
-export function paymentUrls(order: Order): PaymentUrls {
-  return {
-    successUrl: `${getAppUrl()}/checkout/return?order=${order.token}`,
-    cancelUrl: `${getAppUrl()}/checkout?canceled=${order.token}`,
-  };
-}
-
-export function startPayment(order: Order, urls: PaymentUrls): { url: string } {
-  return { url: `${urls.successUrl}&reference=test-${order.id}` };
-}
-
-export function confirmPayment(reference: string, order: Order): PaidResult {
-  return {
-    paid: reference === `test-${order.id}`,
-    vendor: "test",
-    vendorId: reference,
-    amountCents: order.totalCents,
-    feeCents: 0,
-    paidAt: new Date(),
-  };
-}
-
-export function refundPayment(order: Order, amountCents: number): RefundResult {
-  return { vendorId: `test-refund-${crypto.randomUUID()}`, amountCents, feeRefundedCents: 0 };
-}
+```ts setup/packages.ts
+  paymentUrls: (order: Order): PaymentUrls => {
+    return {
+      successUrl: `${getAppUrl()}/checkout/return?order=${order.token}`,
+      cancelUrl: `${getAppUrl()}/checkout?canceled=${order.token}`,
+    };
+  },
+  startPayment: (order: Order, urls: PaymentUrls): Promise<{ url: string }> => {
+    return vendor.startPayment(order, urls);
+  },
+  confirmPayment: (vendorId: string, order: Order): Promise<PaidResult> => {
+    return vendor.confirmPayment(vendorId, order);
+  },
+  refundPayment: (order: Order, amountCents: number): Promise<RefundResult> => {
+    return vendor.refundPayment(order, amountCents);
+  },
 ```
 
-The store scaffold has the same four hooks for Stripe Checkout, with a
-webhook, in its `app/shared/payment.ts`. `elements scaffold show store`
-describes the scaffold.
+`vendor` is the app's own file that calls the payment vendor's API.
+`confirmPayment` answers `paid: true` only for a payment the vendor says
+was made for that order and that amount. The store scaffold has the four
+functions for Stripe Checkout, with a webhook, in its
+`app/shared/payment.ts`. `elements scaffold show store` describes the
+scaffold.
 
 **`@elements/store-cart`.** The three cart hooks read the shopper's cart.
 An app with another cart returns the same six fields of each cart line, and
@@ -288,8 +282,10 @@ Server functions of `@elements/store-orders`.
 | `placeOrder(input: PlaceOrderInput): Order` | Writes the order and the `placed` event and calls `onPlaced`, in one transaction. `shippingRateId` names a rate that ships to the address. `at` dates a historical order. It checks no price and no stock and takes no payment. | the caller authorizes |
 | `placeCartOrder(input: PlaceOrderInput): Order` | The order a checkout continues to payment with. When the cart of `cartToken` has an order waiting for payment with the same buyer, address, lines, shipping rate and total, it returns that order and writes nothing. Otherwise it cancels the waiting order and places a new one. | the caller authorizes |
 | `pendingOrderOfCart(cartToken: string): Order \| null` | The newest order of a cart that is neither paid nor canceled. | the caller authorizes |
-| `beginPayment(orderId: string): { url: string }` | Calls `paymentUrls` and `startPayment` and returns the payment page's address. It throws unless the app passed both hooks. | the caller authorizes |
-| `confirmReturn(token: string, vendorId: string): Order` | Calls `confirmPayment`, and `recordPayment` when the hook says the payment was made. | the caller authorizes |
+| `beginPayment(orderId: string, mode?: PaymentMode): PaymentStart` | With payment hooks it calls `paymentUrls` and `startPayment` and returns `{ url, token }`, the payment page's address and the order's token. With none it returns `url: null` in development, and throws a `NoPaymentProviderError` on a deploy machine. | the caller authorizes |
+| `confirmReturn(token: string, vendorId: string, mode?: PaymentMode): Order` | Calls `confirmPayment`, and `recordPayment` when the hook says the payment was made. With no payment hooks it asks nothing and records nothing. | the caller authorizes |
+| `recordTestPayment(token: string, mode?: PaymentMode): Order` | Records the test payment of an order's total, with the vendor `test` and no fee, through `recordPayment`. It throws a `NoPaymentProviderError` on a deploy machine with no payment hooks and a `ForbiddenError` in an app that passed payment hooks. | the caller authorizes |
+| `testPaymentOpen(mode?: PaymentMode): boolean` | True when the app passed no `startPayment` and no `confirmPayment` hook and does not run on a deploy machine. | reads no stored data |
 | `recordPayment(orderId: string, paid: PaidResult, at?: Date, opts?: { notify?: boolean }): Order` | Records a payment the app reports, and moves no money. It marks the order paid, adds the event, deletes the checkout draft of the order's cart and calls `onPaid` in one transaction, then calls `onConfirmationEmail`. An amount that is not the order's total is refused. Recording the same `vendorId` twice changes nothing, so a vendor's webhook and the return page can both call it. `notify: false` sends no email. | the caller authorizes |
 | `cancelOrder(orderId: string, at?: Date): Order` | Cancels an unpaid order and calls `onCanceled`. A paid order is refused. No job cancels an order whose payment never arrives: the app calls `cancelOrder`. | the caller authorizes |
 | `fulfill(orderId: string, input: FulfillInput): Fulfillment` | Records a shipment and calls `onFulfilled`, then `onShippedEmail`. With no `lines` it ships every unit left. It buys no label. | the caller authorizes |
@@ -377,6 +373,12 @@ and continuing again goes on with the same order. A waiting order is
 canceled when the shopper continues with a changed address, rate or cart,
 and when its payment cannot be started.
 
+`test-payment` reads the order's token from the `:token` segment of its
+route. Its Pay button calls the `@rpc` function `checkoutPayTest`, which
+records the payment through `recordTestPayment`, and then opens
+`links.paid`. `PaymentMode` is `vendor` with payment hooks, `test` with
+none in development and `none` with none on a deploy machine.
+
 `account-order` answers not found for an order of another user. The customer
 pages receive a `CustomerOrder`, which has no payment vendor id, no
 processing fee and no timeline.
@@ -454,7 +456,7 @@ for a shipment. `elements man email` covers sending in development.
 
 | `StoreOrdersAction` | Guards |
 |---|---|
-| `Shop` | The `checkout`, `checkout-return` and `confirmation` pages, `checkoutQuote`, `checkoutSaveDraft`, `checkoutPlace`. |
+| `Shop` | The `checkout`, `checkout-return`, `test-payment` and `confirmation` pages, `checkoutQuote`, `checkoutSaveDraft`, `checkoutPlace`, `checkoutPayTest`. |
 | `ReadOwn` | The `account-orders` and `account-order` pages. |
 | `Read` | The `orders`, `order` and `customers` pages. |
 | `Fulfill` | `fulfillOrder`, and the Fulfill button of the `order` page. |

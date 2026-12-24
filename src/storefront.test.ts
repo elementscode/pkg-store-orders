@@ -158,7 +158,7 @@ test("storefront", () => {
     shop([]);
 
     const data = checkoutLoad(request({}), RESPONSE);
-    const page = new Checkout({ data, links: { cart: null } }).toHtml();
+    const page = new Checkout({ data, links: { ...LINKS, cart: null } }).toHtml();
 
     assert(page.includes("Your cart is empty"), "the page says the cart is empty");
     assert(!page.includes("Go to your cart"), "there is no button to the cart");

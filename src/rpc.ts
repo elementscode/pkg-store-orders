@@ -12,6 +12,8 @@ import {
   FulfillInput,
   Order,
   OrderLineInput,
+  PaymentMode,
+  PaymentStart,
   Quote,
   RefundInput,
   ShippingRate,
@@ -30,7 +32,15 @@ import {
   saveShippingRate,
   saveTaxRate,
 } from "./rates";
-import { beginPayment, cancelOrder, fulfill, placeCartOrder, refund } from "./services";
+import {
+  beginPayment,
+  cancelOrder,
+  fulfill,
+  placeCartOrder,
+  recordTestPayment,
+  refund,
+} from "./services";
+import { NoPaymentProviderError, paymentMode } from "./test-payment";
 
 /**
  * Records a shipment of an order and returns the order as it now is.
@@ -188,17 +198,24 @@ function stockMessage(error: unknown, lines: OrderLineInput[]): string | null {
 
 /**
  * Places the order of the shopper's cart and starts its payment. Returns
- * the address of the payment page to send the browser to. A signed-in
+ * the address of the vendor's payment page to send the browser to, or no
+ * address and the order's token when the package's test payment takes the
+ * payment. A signed-in
  * shopper's order is placed under the email address of the account. A
  * shopper who came back from the payment page and continues again goes on
  * with the order the cart already has, so no second order is placed and its
  * stock is held once. An order whose payment cannot be started is canceled,
- * so no stock stays held.
+ * so no stock stays held. In an app with no payment hooks on a deploy
+ * machine it throws a NoPaymentProviderError before it places anything.
  *
  * @rpc
  */
-export function checkoutPlace(cartToken: string | null, form: CheckoutForm): { url: string } {
+export function checkoutPlace(cartToken: string | null, form: CheckoutForm): PaymentStart {
   authorize(StoreOrdersAction.Shop);
+
+  if (paymentMode() === PaymentMode.None) {
+    throw new NoPaymentProviderError();
+  }
 
   const lines = readCartLinesOfToken(cartToken);
   const userId = currentUserId();
@@ -235,4 +252,19 @@ export function checkoutPlace(cartToken: string | null, form: CheckoutForm): { u
 
     throw error;
   }
+}
+
+/**
+ * The Pay button of the test payment page: records the test payment of the
+ * order with a token through recordTestPayment. A second press changes
+ * nothing. It throws a NoPaymentProviderError on a deploy machine with no
+ * payment hooks and a ForbiddenError in an app that passed payment hooks,
+ * and records nothing.
+ *
+ * @rpc
+ */
+export function checkoutPayTest(token: string): void {
+  authorize(StoreOrdersAction.Shop);
+
+  recordTestPayment(String(token));
 }

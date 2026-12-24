@@ -27,14 +27,17 @@ import { cancelOrder } from "../../services";
 export type { CheckoutFields };
 
 /**
- * The link the checkout page takes from the app: the cart page, where a
- * shopper with an empty cart is sent. "Continue to payment" sends the
- * browser to the address the app's startPayment hook returned. `cart` is
- * null in an app with no cart page: the empty checkout then says the cart is
- * empty and draws no button.
+ * The links the checkout page takes from the app. `cart` is the cart page,
+ * where a shopper with an empty cart is sent. It is null in an app with no
+ * cart page: the empty checkout then says the cart is empty and draws no
+ * button. "Continue to payment" sends the browser to the address the app's
+ * startPayment hook returned. In an app with no payment hooks it sends the
+ * browser to `testPayment`, the app's route of the test payment page for
+ * the order's token.
  */
 export interface CheckoutLinks {
   cart: string | null;
+  testPayment: (token: string) => string;
 }
 
 /** What the checkout page shows. */

@@ -197,7 +197,28 @@ export const LINKS = {
   ordersOf: (email: string) => `/t-orders?q=${encodeURIComponent(email)}`,
   cart: "/t-cart",
   shop: "/t-shop",
+  testPayment: (token: string) => `/t-pay/test/${token}`,
 };
+
+/** The links an app gives the test payment page. */
+export const TEST_PAYMENT_LINKS = {
+  paid: (token: string) => `/t-pay/back?order=${token}`,
+  canceled: (token: string) => `/t-pay/form?canceled=${token}`,
+};
+
+/**
+ * Marks this worker as a deploy machine, as Elements does in the
+ * environment, or as a development machine again. A test that marks it
+ * unmarks it in a finally block, so the next test runs on a development
+ * machine.
+ */
+export function markDeployMachine(deployed: boolean): void {
+  if (deployed) {
+    process.env.ELEMENTS_DEPLOY_MACHINE = "1";
+  } else {
+    delete process.env.ELEMENTS_DEPLOY_MACHINE;
+  }
+}
 
 /** The link an app gives the checkout-return page. */
 export const RETURN_LINKS = {

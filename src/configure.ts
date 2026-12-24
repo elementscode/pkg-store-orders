@@ -72,8 +72,8 @@ export interface StoreOrdersHooks {
    * the app builds from `getAppUrl()` and its own routes. `successUrl` is
    * the app's route of the checkout-return page with the order's token as
    * the `order` query parameter, and `cancelUrl` is its route of the
-   * checkout page with the token as `canceled`. A payment cannot start
-   * without the hook.
+   * checkout page with the token as `canceled`. A payment through the
+   * `startPayment` hook cannot start without it.
    */
   paymentUrls?: (order: Order) => PaymentUrls | Promise<PaymentUrls>;
 
@@ -81,7 +81,10 @@ export interface StoreOrdersHooks {
    * Starts a payment of an order at the payment vendor and returns the
    * address to send the shopper to. `urls` is what the app's `paymentUrls`
    * hook answered. It appends the vendor's id of the payment to
-   * `urls.successUrl` as `&reference=`.
+   * `urls.successUrl` as `&reference=`. An app that passes neither this
+   * hook nor `confirmPayment` has no payment vendor: the package's test
+   * payment page takes its payments on a development machine, and no
+   * order can be paid on a deploy machine.
    */
   startPayment?: (order: Order, urls: PaymentUrls) => { url: string } | Promise<{ url: string }>;
 
@@ -360,6 +363,17 @@ export async function startPaymentAsync(order: Order, urls: PaymentUrls): Promis
   }
 
   return await hooks.startPayment(order, urls);
+}
+
+/**
+ * Whether the app passed a payment hook: `startPayment` or
+ * `confirmPayment`. With neither, the package's test payment stands in on
+ * a development machine, and no order can be paid on a deploy machine.
+ *
+ * @server
+ */
+export function hasPaymentHooks(): boolean {
+  return hooks.startPayment !== undefined || hooks.confirmPayment !== undefined;
 }
 
 /**

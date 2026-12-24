@@ -1,4 +1,4 @@
-import { ValidationError, db, sql } from "@elements/app";
+import { ForbiddenError, ValidationError, db, sql } from "@elements/app";
 import {
   confirmPayment,
   currentUserId,
@@ -27,7 +27,9 @@ import {
   OrderEventKind,
   OrderLineInput,
   PaidResult,
+  PaymentMode,
   PaymentOptions,
+  PaymentStart,
   PlaceOrderInput,
   Quote,
   Refund,
@@ -39,6 +41,7 @@ import {
 } from "./models";
 import { findOrder, findOrderByToken, pendingOrderOfCart } from "./orders";
 import { countryCode, quote, regionCode } from "./rates";
+import { NoPaymentProviderError, paymentMode, testPaymentOf } from "./test-payment";
 
 /* Text a person typed, with no space at its ends, or null when it is empty. */
 function textOrNull(text: string | null | undefined): string | null {
@@ -507,13 +510,21 @@ export function recordPayment(
 }
 
 /**
- * Starts the payment of an order through the app's `startPayment` hook and
- * returns the address to send the shopper to. The addresses the vendor
- * sends the shopper back to come from the app's `paymentUrls` hook.
+ * Starts the payment of an order. With payment hooks it calls the app's
+ * `startPayment` hook and returns the address of the vendor's payment page,
+ * and the addresses the vendor sends the shopper back to come from the
+ * app's `paymentUrls` hook. With no payment hooks on a development machine
+ * it returns no address, and the checkout opens the test payment page. With
+ * none on a deploy machine it throws a NoPaymentProviderError. mode is how
+ * the app's orders are paid, and is paymentMode() when left out.
  *
  * @server
  */
-export function beginPayment(orderId: string): { url: string } {
+export function beginPayment(orderId: string, mode: PaymentMode = paymentMode()): PaymentStart {
+  if (mode === PaymentMode.None) {
+    throw new NoPaymentProviderError();
+  }
+
   const order = findOrder(orderId);
 
   if (order.paidAt) {
@@ -524,7 +535,11 @@ export function beginPayment(orderId: string): { url: string } {
     throw new ValidationError(`Order #${order.number} was canceled.`);
   }
 
-  return startPayment(order, paymentUrls(order));
+  if (mode === PaymentMode.Test) {
+    return { url: null, token: order.token };
+  }
+
+  return { url: startPayment(order, paymentUrls(order)).url, token: order.token };
 }
 
 /**
@@ -532,14 +547,21 @@ export function beginPayment(orderId: string): { url: string } {
  * `confirmPayment` hook about the payment with the vendor's id, and records
  * the payment when the hook says it was made. It returns the order, paid
  * or not. The hook is given the order, so it can refuse a payment that was
- * made for another one.
+ * made for another one. With no payment hooks nothing is asked and nothing
+ * is recorded, whatever the vendor's id says: no address pays an order.
+ * mode is how the app's orders are paid, and is paymentMode() when left
+ * out.
  *
  * @server
  */
-export function confirmReturn(token: string, vendorId: string): Order {
+export function confirmReturn(
+  token: string,
+  vendorId: string,
+  mode: PaymentMode = paymentMode(),
+): Order {
   const order = findOrderByToken(token);
 
-  if (order.paidAt || vendorId === "") {
+  if (order.paidAt || vendorId === "" || mode !== PaymentMode.Vendor) {
     return order;
   }
 
@@ -550,6 +572,41 @@ export function confirmReturn(token: string, vendorId: string): Order {
   }
 
   return recordPayment(order.id, paid);
+}
+
+/**
+ * Records the test payment of the order with a token: the order's whole
+ * total, with the vendor "test" and no fee, through recordPayment, so the
+ * same rows are written and the same hooks are called as for a card
+ * payment. A second call changes nothing. It throws a
+ * NoPaymentProviderError on a deploy machine with no payment hooks, and a
+ * ForbiddenError in an app that passed payment hooks: the test payment is
+ * open only with no payment hooks on a development machine. An order that
+ * was canceled is refused. mode is how the app's orders are paid, and is
+ * paymentMode() when left out.
+ *
+ * @server
+ */
+export function recordTestPayment(token: string, mode: PaymentMode = paymentMode()): Order {
+  if (mode === PaymentMode.None) {
+    throw new NoPaymentProviderError();
+  }
+
+  if (mode !== PaymentMode.Test) {
+    throw new ForbiddenError();
+  }
+
+  const order = findOrderByToken(token);
+
+  if (order.paidAt) {
+    return order;
+  }
+
+  if (order.canceledAt) {
+    throw new ValidationError(`Order #${order.number} was canceled.`);
+  }
+
+  return recordPayment(order.id, testPaymentOf(order));
 }
 
 /**

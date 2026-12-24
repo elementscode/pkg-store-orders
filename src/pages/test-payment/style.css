@@ -1,0 +1,81 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
+/* Rules go in the templates layer, so an app's overrides layer restyles
+   them without editing the package. Only @elements/ui tokens are used. */
+@layer templates {
+  /* One framed panel in the middle of the page, as a vendor's payment page
+     is. */
+  .store-orders-test-payment {
+    width: 100%;
+    max-width: 28rem;
+    margin-inline: auto;
+    overflow: hidden;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+  }
+
+  /* The line that says this is a test, across the top of the panel. */
+  .store-orders-test-payment-flag {
+    margin: 0;
+    padding: var(--space-2) var(--space-4);
+    border-bottom: 1px solid var(--rule);
+    background: var(--bg-soft);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    text-align: center;
+  }
+
+  .store-orders-test-payment-body {
+    display: grid;
+    gap: var(--space-5);
+    padding: var(--space-6) var(--space-6) var(--space-2);
+  }
+
+  .store-orders-test-payment-title {
+    margin: 0;
+    font-size: var(--text-xl);
+  }
+
+  .store-orders-test-payment-lines {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* A line's name and quantity at the start, its amount at the end. */
+  .store-orders-test-payment-line {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+
+  .store-orders-test-payment-name {
+    margin: 0;
+  }
+
+  .store-orders-test-payment-soft {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  .store-orders-test-payment-amount {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .store-orders-test-payment-actions {
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  /* The line that says why Pay was refused. It is always there and keeps
+     its height when it is empty, so a refusal moves neither button. */
+  .store-orders-test-payment-error {
+    min-height: calc(var(--leading-body) * 1em);
+    margin: calc(-1 * var(--space-4)) 0 0;
+    color: var(--danger-ink);
+  }
+}

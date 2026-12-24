@@ -452,6 +452,33 @@ export interface PaidResult {
   paidAt: Date;
 }
 
+/** The vendor of a payment the package's test payment recorded. */
+export const TEST_VENDOR = "test";
+
+/**
+ * How an app's orders are paid. Vendor: the app passed payment hooks, and
+ * they start and confirm each payment. Test: the app passed none and runs
+ * on a development machine, so the package's test payment page takes the
+ * payment, with no card. None: the app passed none and runs on a deploy
+ * machine, where no order can be paid.
+ */
+export enum PaymentMode {
+  Vendor = "vendor",
+  Test = "test",
+  None = "none",
+}
+
+/**
+ * A payment that was started. url is the address of the vendor's payment
+ * page, or null when the package's test payment takes the payment: the
+ * checkout then opens the app's route of the test payment page for token,
+ * the order's token.
+ */
+export interface PaymentStart {
+  url: string | null;
+  token: string;
+}
+
 /** A refund as the app's refundPayment hook reports it. vendorId is the vendor's id of the refund. */
 export interface RefundResult {
   vendorId: string;

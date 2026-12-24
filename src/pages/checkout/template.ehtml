@@ -145,11 +145,12 @@ function chooseRate(data: CheckoutData, state: CheckoutState, rateId: string): v
   changeAddress(data, state);
 }
 
-/* Places the order and sends the browser to the payment page. The button
+/* Places the order and sends the browser to the payment page: the vendor's,
+   or the app's route of the test payment page when no address came back. The button
    is busy while the order is placed and no longer when the browser leaves,
    so a shopper who presses Back on the payment page finds a button that
    works. */
-function place(data: CheckoutData, state: CheckoutState): void {
+function place(data: CheckoutData, links: CheckoutLinks, state: CheckoutState): void {
   const form: CheckoutFields = data.form;
 
   if (form.shippingRateId === "") {
@@ -177,7 +178,7 @@ function place(data: CheckoutData, state: CheckoutState): void {
     });
 
     state.placing = false;
-    redirect(started.url);
+    redirect(started.url ?? links.testPayment(started.token));
   } catch (e) {
     state.error = (e as Error).message;
     state.placing = false;
@@ -220,7 +221,7 @@ function place(data: CheckoutData, state: CheckoutState): void {
         <Alert e:if={data.notice !== ""} variant="warning" role="status">{data.notice}</Alert>
       </header>
 
-      <form class="store-orders-checkout-form" onsubmit={() => place(data, state)}>
+      <form class="store-orders-checkout-form" onsubmit={() => place(data, links, state)}>
         <section class="store-orders-checkout-section">
           <h2 class="store-orders-checkout-step">Contact</h2>
 
