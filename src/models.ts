@@ -873,6 +873,17 @@ export function chosenRateId(quote: Quote): string {
 }
 
 /**
+ * The link that writes to an email address: `mailto:` and the address with
+ * every character but its "@" encoded. A stored address may hold "?", "&",
+ * "=" and "%", which a mail program reads as the start of a subject, a
+ * copy to someone else or a body, so they are written as %3F, %26, %3D and
+ * %25 and stay part of the address.
+ */
+export function mailtoOf(email: string): string {
+  return `mailto:${encodeURIComponent(email).replaceAll("%40", "@")}`;
+}
+
+/**
  * The link to one page of a list: a query string with each filter that is
  * set and the page number when it is not the first, which the browser
  * resolves against the address the page is at. A filter with an empty

@@ -29,6 +29,7 @@ import {
   formatDay,
   formatInstant,
   formatMoney,
+  mailtoOf,
   refundAmountOf,
 } from "../../models";
 import { fulfillOrder, refundOrder } from "../../rpc";
@@ -497,7 +498,7 @@ function timeline(order: Order): OrderEvent[] {
               <DetailItem
                 label="Email"
                 value={data.order.email}
-                href={`mailto:${data.order.email}`}
+                href={mailtoOf(data.order.email)}
               />
               <DetailItem
                 label="Orders"

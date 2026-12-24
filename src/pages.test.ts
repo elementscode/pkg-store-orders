@@ -153,6 +153,24 @@ test("merchant pages", () => {
     equal(strayAddresses(page), []);
   });
 
+  test("the order page's mailto link is the stored address and nothing else: its ?, &, = and % are encoded", () => {
+    allowAll();
+
+    // One address by the rules of an address, which a mail program would
+    // read as an address, a copy to someone else and a subject.
+    const email = "x?cc=boss%40corp.test&subject=Invoice@evil.test";
+    const order = makeOrder(makePlace(), email);
+    const data = orderLoad(request({ number: String(order.number) }), RESPONSE);
+    const page = new Order({ data, links: LINKS }).toHtml();
+
+    equal(data.order.email, email);
+    assert(
+      page.includes("href='mailto:x%3Fcc%3Dboss%2540corp.test%26subject%3DInvoice@evil.test'"),
+      "the link is to the one address",
+    );
+    assert(!page.includes("mailto:x?"), "no link has a query");
+  });
+
   test("the order page leaves out the buttons of actions the hook refuses", () => {
     session.login(crypto.randomUUID());
 
