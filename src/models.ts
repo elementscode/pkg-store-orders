@@ -452,6 +452,27 @@ export interface PaidResult {
   paidAt: Date;
 }
 
+/**
+ * What the app's confirmPayment hook answers: the payment as the vendor
+ * records it. orderId is the id of the order the vendor says the payment
+ * was made for, and currency the currency it was made in. The package
+ * marks an order paid only when the answer names that order, its currency
+ * and its total, whatever `paid` says.
+ */
+export interface ConfirmedPayment extends PaidResult {
+  orderId: string;
+  currency: string;
+}
+
+/** The most characters of a name, a street line, a city, a region and a postal code of an address. */
+export const MOST_ADDRESS_FIELD = 200;
+
+/** The most characters of an email address. */
+export const MOST_EMAIL = 254;
+
+/** The most characters of the token of a cart, which the app's cart makes. */
+export const MOST_CART_TOKEN = 200;
+
 /** The vendor of a payment the package's test payment recorded. */
 export const TEST_VENDOR = "test";
 

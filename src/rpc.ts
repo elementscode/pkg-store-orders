@@ -10,6 +10,7 @@ import {
   Address,
   CheckoutFields,
   FulfillInput,
+  MOST_CART_TOKEN,
   Order,
   OrderLineInput,
   PaymentMode,
@@ -142,27 +143,51 @@ export function checkoutQuote(
 ): CheckoutSummary {
   authorize(StoreOrdersAction.Shop);
 
-  const lines = readCartLinesOfToken(cartToken);
+  const lines = readCartLinesOfToken(cartTokenOf(cartToken));
 
-  return { lines, quote: quote({ lines, country, region, shippingRateId }) };
+  const priced = quote({
+    lines,
+    country: text(country),
+    region: text(region) || null,
+    shippingRateId: text(shippingRateId) || null,
+  });
+
+  return { lines, quote: priced };
+}
+
+/* A text a browser sent, or "" for anything that is not a text. */
+function text(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+/* The token of a cart as a browser sent it: a text of MOST_CART_TOKEN
+   characters at most, or null. The app's cartLinesOfToken hook decides
+   whether it names a cart. */
+function cartTokenOf(value: unknown): string | null {
+  return typeof value === "string" && value !== "" && value.length <= MOST_CART_TOKEN ? value : null;
 }
 
 /**
  * Saves the checkout form of the shopper's cart as it is now, so a reload
  * or a later visit finds what was typed before any order is placed. The
  * checkout page calls it when a field changes, with the whole form each
- * time. A cart with no token saves nothing.
+ * time. Nothing is saved for a token that is no cart's or whose cart has
+ * no lines, which the app's cartLinesOfToken hook answers, so a draft
+ * exists only for a cart a shopper is checking out. A field longer than
+ * its maximum is not kept.
  *
  * @rpc
  */
 export function checkoutSaveDraft(cartToken: string | null, form: CheckoutFields): void {
   authorize(StoreOrdersAction.Shop);
 
-  if (cartToken === null) {
+  const token = cartTokenOf(cartToken);
+
+  if (token === null || readCartLinesOfToken(token).length === 0) {
     return;
   }
 
-  saveCheckoutDraft(cartToken, form);
+  saveCheckoutDraft(token, form);
 }
 
 /* What a hook's out-of-stock error carries, whatever package threw it. */
@@ -217,9 +242,14 @@ export function checkoutPlace(cartToken: string | null, form: CheckoutForm): Pay
     throw new NoPaymentProviderError();
   }
 
-  const lines = readCartLinesOfToken(cartToken);
+  const token = cartTokenOf(cartToken);
+  const lines = readCartLinesOfToken(token);
+
+  // The buyer is the signed-in user of the session, from the app's hook,
+  // and never a member of what the browser sent.
   const userId = currentUserId();
   const accountEmail = userId === null ? null : currentUserEmail();
+  const sent = form?.shipping;
   let order: Order;
 
   if (lines.length === 0) {
@@ -227,13 +257,22 @@ export function checkoutPlace(cartToken: string | null, form: CheckoutForm): Pay
   }
 
   try {
+    // Only the fields the form has are read from the browser's object.
     order = placeCartOrder({
       userId,
-      email: accountEmail ?? form.email,
-      shipping: form.shipping,
-      shippingRateId: form.shippingRateId,
+      email: accountEmail ?? text(form?.email),
+      shipping: {
+        name: text(sent?.name),
+        line1: text(sent?.line1),
+        line2: text(sent?.line2),
+        city: text(sent?.city),
+        region: text(sent?.region) || null,
+        postalCode: text(sent?.postalCode),
+        country: text(sent?.country),
+      },
+      shippingRateId: text(form?.shippingRateId),
       lines,
-      cartToken,
+      cartToken: token,
     });
   } catch (error) {
     const message = stockMessage(error, lines);

@@ -1,5 +1,6 @@
 import { ValidationError, db } from "@elements/app";
 import {
+  MOST_ADDRESS_FIELD,
   Quote,
   QuoteInput,
   ShippingOption,
@@ -13,7 +14,10 @@ import {
 
 /** A country code as it is stored: two capital letters. */
 export function countryCode(country: string): string {
-  const code = (country ?? "").trim().toUpperCase();
+  // The length is checked before the text is read: a country is two
+  // letters, with the spaces a form may leave around them.
+  const given = typeof country === "string" && country.length <= 16 ? country : "";
+  const code = given.trim().toUpperCase();
 
   if (!/^[A-Z]{2}$/.test(code)) {
     throw new ValidationError("A country is a two letter code, such as US.");
@@ -24,7 +28,9 @@ export function countryCode(country: string): string {
 
 /** A region code as it is stored, or null for none. */
 export function regionCode(region: string | null | undefined): string | null {
-  const code = (region ?? "").trim().toUpperCase();
+  // A region longer than a part of an address can be is no region.
+  const given = typeof region === "string" && region.length <= MOST_ADDRESS_FIELD ? region : "";
+  const code = given.trim().toUpperCase();
 
   return code === "" ? null : code;
 }

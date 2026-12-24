@@ -24,6 +24,7 @@ import {
   Fulfillment,
   FulfillInput,
   LineQuantity,
+  MOST_ADDRESS_FIELD,
   Order,
   OrderEventKind,
   OrderLineInput,
@@ -51,15 +52,32 @@ function textOrNull(text: string | null | undefined): string | null {
   return trimmed === "" ? null : trimmed;
 }
 
+/*
+ * A part of an address as it is stored: MOST_ADDRESS_FIELD characters at
+ * most, with each control character, a line break included, as a space,
+ * and no space at its ends. The length is checked before the text is read,
+ * and a longer text is refused. An address is printed on a label and
+ * written into an email, so it is one line of plain text.
+ */
+function addressText(text: string | null | undefined): string {
+  const given = typeof text === "string" ? text : "";
+
+  if (given.length > MOST_ADDRESS_FIELD) {
+    throw new ValidationError(`A part of an address is at most ${MOST_ADDRESS_FIELD} characters.`);
+  }
+
+  return given.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+}
+
 /* A part of an address that must be there. */
 function required(text: string | null | undefined, message: string): string {
-  const trimmed = (text ?? "").trim();
+  const cleaned = addressText(text);
 
-  if (trimmed === "") {
+  if (cleaned === "") {
     throw new ValidationError(message);
   }
 
-  return trimmed;
+  return cleaned;
 }
 
 /*
@@ -71,7 +89,7 @@ function required(text: string | null | undefined, message: string): string {
  * none.
  */
 function regionIn(country: string, region: string | null | undefined): string | null {
-  const code = regionCode(region);
+  const code = regionCode(addressText(region));
   const listed = COUNTRIES.find((each) => each.code === country)?.regions ?? [];
 
   if (listed.length > 0 && !listed.some((each) => each.code === code)) {
@@ -88,7 +106,7 @@ function cleanAddress(address: Address): Address {
   return {
     name: required(address.name, "An address has a name."),
     line1: required(address.line1, "An address has a street address."),
-    line2: textOrNull(address.line2),
+    line2: addressText(address.line2) || null,
     city: required(address.city, "An address has a city."),
     region: regionIn(country, address.region),
     postalCode: required(address.postalCode, "An address has a postal code."),
@@ -261,9 +279,13 @@ function addEvent(
  * @server
  */
 export function placeOrder(input: PlaceOrderInput): Order {
-  const email = required(input.email, "An order has an email address.");
+  const email = typeof input.email === "string" ? input.email.trim() : "";
   const shipping = cleanAddress(input.shipping);
   const billing = input.billing ? cleanAddress(input.billing) : null;
+
+  if (email === "") {
+    throw new ValidationError("An order has an email address.");
+  }
 
   if (!email.includes("@")) {
     throw new ValidationError("That email address is not complete.");

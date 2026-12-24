@@ -1,30 +1,33 @@
 import { db } from "@elements/app";
-import { CheckoutDraft, CheckoutFields } from "./models";
+import { CheckoutDraft, CheckoutFields, MOST_ADDRESS_FIELD, MOST_CART_TOKEN, MOST_EMAIL } from "./models";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /* A field as it is stored: the text as it was typed, or null when it is
-   empty. A draft is saved while it is typed, so nothing here refuses a
-   value that is not complete yet. */
-function typed(value: unknown): string | null {
-  return typeof value === "string" && value !== "" ? value : null;
+   empty or longer than the field's maximum. A draft is saved while it is
+   typed, so nothing here refuses a value that is not complete yet. */
+function typed(value: unknown, most: number = MOST_ADDRESS_FIELD): string | null {
+  return typeof value === "string" && value !== "" && value.length <= most ? value : null;
 }
 
-/* The id of a shipping rate, or null for a value that is not an id. */
+/* The id of a shipping rate, or null for a value that is not an id. The
+   length is checked first, so the expression reads 36 characters at most. */
 function rateId(value: unknown): string | null {
-  return typeof value === "string" && UUID.test(value) ? value : null;
+  return typeof value === "string" && value.length === 36 && UUID.test(value) ? value : null;
 }
 
 /**
  * Saves the checkout form of a cart as its shopper left it: the cart's one
  * draft is written, or changed when the cart has one. Every field is kept
- * as it was typed, so half an email address is saved. An empty cartToken
- * saves nothing.
+ * as it was typed, so half an email address is saved. A field longer than
+ * its maximum is not kept: MOST_EMAIL characters for the email address and
+ * MOST_ADDRESS_FIELD for each other field. An empty cartToken, and one
+ * longer than MOST_CART_TOKEN characters, saves nothing.
  *
  * @server
  */
 export function saveCheckoutDraft(cartToken: string, fields: CheckoutFields): void {
-  if (typed(cartToken) === null) {
+  if (typed(cartToken, MOST_CART_TOKEN) === null) {
     return;
   }
 
@@ -42,15 +45,15 @@ export function saveCheckoutDraft(cartToken: string, fields: CheckoutFields): vo
       shippingRateId
     ) values (
       ${cartToken},
-      ${typed(fields.email)},
-      ${typed(fields.name)},
-      ${typed(fields.line1)},
-      ${typed(fields.line2)},
-      ${typed(fields.city)},
-      ${typed(fields.region)},
-      ${typed(fields.postalCode)},
-      ${typed(fields.country)},
-      ${rateId(fields.shippingRateId)}
+      ${typed(fields?.email, MOST_EMAIL)},
+      ${typed(fields?.name)},
+      ${typed(fields?.line1)},
+      ${typed(fields?.line2)},
+      ${typed(fields?.city)},
+      ${typed(fields?.region)},
+      ${typed(fields?.postalCode)},
+      ${typed(fields?.country)},
+      ${rateId(fields?.shippingRateId)}
     )
     on conflict (cartToken) do update
     set

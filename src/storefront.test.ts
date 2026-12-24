@@ -13,7 +13,14 @@ import {
 } from "@elements/app";
 import { configure, StoreOrdersHooks } from "./configure";
 import { findCheckoutDraft, removeCheckoutDraft, saveCheckoutDraft } from "./drafts";
-import { Carrier, CheckoutFields, OrderLineInput, PaymentStatus } from "./models";
+import {
+  Carrier,
+  CheckoutFields,
+  MOST_ADDRESS_FIELD,
+  MOST_EMAIL,
+  OrderLineInput,
+  PaymentStatus,
+} from "./models";
 import { findOrder, findOrderByToken, listOrders } from "./orders";
 import accountOrderLoad from "./pages/account-order";
 import { AccountOrder } from "./pages/account-order/template";
@@ -544,6 +551,85 @@ test("storefront", () => {
     equal(findCheckoutDraft(cart), null);
     equal(data.form.email, "");
     equal(data.form.line1, "");
+  });
+
+  test("a draft is saved only for a cart with lines, and a field longer than its maximum is not kept", () => {
+    const place = makePlace();
+    const email = makeEmail();
+    const lines = twoLines();
+    const fields = fieldsFor(place, email);
+
+    // The app's cart answers the lines of its own token and of no other.
+    shop(lines, { cartLinesOfToken: (token) => (token === cart ? lines : []) });
+
+    const drafts = () => {
+      return db.query<{ total: number }>`
+        select count(*)::integer as total
+        from storeOrders.checkoutDrafts
+        where email = ${email}
+      `.firstOrThrow().total;
+    };
+
+    // A token no cart has, signed out, with every field a megabyte.
+    const huge = "x".repeat(1024 * 1024);
+
+    checkoutSaveDraft(`cart-${crypto.randomUUID()}`, fields);
+    checkoutSaveDraft("made-up", { ...fields, name: huge, line1: huge });
+    checkoutSaveDraft(huge, fields);
+    checkoutSaveDraft({ token: cart } as unknown as string, fields);
+
+    equal(drafts(), 0);
+
+    // The shopper's own cart, with a field past its maximum.
+    checkoutSaveDraft(cart, { ...fields, name: "n".repeat(MOST_ADDRESS_FIELD + 1), line1: huge });
+
+    const kept = findCheckoutDraft(cart);
+
+    equal(drafts(), 1);
+    equal(kept?.name, "");
+    equal(kept?.line1, "");
+    equal(kept?.city, "Portland");
+    equal(kept?.email, email);
+
+    checkoutSaveDraft(cart, { ...fields, email: `${"e".repeat(MOST_EMAIL)}@test.dev` });
+
+    equal(findCheckoutDraft(cart)?.email, "");
+
+    // The same cart with nothing in it saves nothing more.
+    removeCheckoutDraft(cart);
+    lines.length = 0;
+    checkoutSaveDraft(cart, fields);
+
+    equal(findCheckoutDraft(cart), null);
+  });
+
+  test("a part of an address is at most 200 characters and one line of text", () => {
+    const place = makePlace();
+    const email = makeEmail();
+
+    shop(twoLines());
+
+    const form = formFor(place, email);
+    const long = "n".repeat(MOST_ADDRESS_FIELD + 1);
+
+    for (const part of ["name", "line1", "line2", "city", "postalCode", "region"]) {
+      const refused = throws(() => checkoutPlace(cart, { ...form, shipping: { ...form.shipping, [part]: long } }));
+
+      assert(refused instanceof ValidationError, `${part}: got ${refused}`);
+      equal(refused.message, "A part of an address is at most 200 characters.");
+    }
+
+    equal(listOrders({ email }).total, 0);
+
+    checkoutPlace(cart, {
+      ...form,
+      shipping: { ...form.shipping, name: "Ada\r\nMoss\u0000", line2: "Unit 4\n\nBcc: x@evil.test" },
+    });
+
+    const order = findOrder(listOrders({ email }).orders[0].id);
+
+    equal(order.shipping.name, "Ada  Moss");
+    equal(order.shipping.line2, "Unit 4  Bcc: x@evil.test");
   });
 
   test("a cart with no token saves no draft, and removing a draft leaves the cart with none", () => {

@@ -324,7 +324,10 @@ A day is written `"2026-12-01"`. A country is two capital letters and a
 region is a state or province code. An address in the United States, Canada
 or Australia has one of the regions `COUNTRIES` lists for that country, so
 its region's tax rate is charged, and `placeOrder` refuses an address there
-with no region or another one.
+with no region or another one. The maximum length of a name, a street line,
+a city, a region and a postal code is 200 characters, of an email address
+254, and of a cart's token 200. `placeOrder` refuses a longer part of an
+address and stores a control character in one as a space.
 
 A hook is given an `Order`. Its money members are `subtotalCents`,
 `shippingCents`, `taxCents`, `totalCents`, `refundedCents`, `paidCents` and
@@ -369,7 +372,8 @@ two email hooks are called after the transaction commits.
 `session_id`, `payment_intent`, `payment`, `ref`, `id`). `orders` reads the
 queries `q`, `payment`, `fulfillment`, `from`, `to` and `page`.
 
-The checkout saves the form as the cart's draft each time a field changes.
+The checkout saves the form as the cart's draft each time a field changes,
+for a cart that has lines, and keeps no field longer than its maximum.
 "Continue to payment" places the order with the cart's token. While that
 order waits for its payment, the checkout starts its form from the order,
 and continuing again goes on with the same order. A waiting order is
