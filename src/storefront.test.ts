@@ -711,7 +711,7 @@ test("storefront", () => {
     const sent = JSON.stringify(data);
 
     equal(data.title, `Order #${order.number}`);
-    assert(page.includes("Thank you for your order"), "the page thanks the customer");
+    assert(page.includes("Thank You for Your Order"), "the page thanks the customer");
     assert(page.includes(`Order #${order.number}`), "the page has the number");
     assert(page.includes("Stoneware Mug"), "the page lists the lines");
     assert(page.includes("$76.64"), "the page has the total");
@@ -736,7 +736,7 @@ test("storefront", () => {
     const data = confirmationLoad(request({ token: order.token }), RESPONSE);
     const page = new Confirmation({ data, links: LINKS }).toHtml();
 
-    assert(page.includes("Your order is waiting for payment"), "the page says so");
+    assert(page.includes("Your Order Is Waiting for Payment"), "the page says so");
   });
 
   test("the account pages show the signed-in customer's orders and refuse another user's", () => {

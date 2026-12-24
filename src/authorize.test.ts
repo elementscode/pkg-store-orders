@@ -242,7 +242,7 @@ test("authorize, settings and customers", () => {
     const page = new ShippingRates({ data }).toHtml();
 
     assert(data.rates.some((rate) => rate.id === place.express.id), "the rate is listed");
-    assert(page.includes("Shipping rates"), "the page is headed");
+    assert(page.includes("Shipping Rates"), "the page is headed");
     assert(page.includes("Express"), "the rate's name is in its row");
     assert(page.includes("Add"), "the last row adds a rate");
   });

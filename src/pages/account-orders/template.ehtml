@@ -25,7 +25,7 @@ function pageCount(data: AccountOrdersData): number {
 )>
   <div class="store-orders-account">
     <header class="store-orders-account-head">
-      <h1 class="store-orders-account-heading">Your orders</h1>
+      <h1 class="store-orders-account-heading">{data.title}</h1>
       <p e:if={data.total > 0} class="store-orders-account-count">
         {counted(data.total, "order", "orders")}
       </p>

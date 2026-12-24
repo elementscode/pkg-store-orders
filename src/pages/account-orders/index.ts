@@ -96,7 +96,7 @@ export default function load(req: Request, res: Response): AccountOrdersData {
   });
 
   return {
-    title: "Your orders",
+    title: "Your Orders",
     orders,
     total: list.total,
     page,

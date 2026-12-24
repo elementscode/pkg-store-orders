@@ -4,7 +4,7 @@ import { ButtonLink } from "@elements/ui/button";
 
 function heading(data: CheckoutReturnData): string {
   if (data.message === "") {
-    return "Confirming your payment";
+    return "Confirming Your Payment";
   }
 
   return data.message;

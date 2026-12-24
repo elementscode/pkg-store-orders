@@ -73,7 +73,7 @@ export default function load(req: Request, res: Response): CheckoutReturnData {
   }
 
   const data: CheckoutReturnData = {
-    title: "Confirming your payment",
+    title: "Confirming Your Payment",
     confirmed: true,
     message: "",
     token,

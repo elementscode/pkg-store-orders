@@ -23,7 +23,7 @@ export default function load(req: Request, res: Response): TaxRatesData {
   authorize(StoreOrdersAction.ManageSettings);
 
   return {
-    title: "Tax rates",
+    title: "Tax Rates",
     rates: listTaxRates(),
     countries: COUNTRIES,
   };

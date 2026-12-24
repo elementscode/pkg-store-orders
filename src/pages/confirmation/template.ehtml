@@ -6,14 +6,14 @@ import { OrderReceipt } from "../../templates/order-receipt";
 
 function heading(order: CustomerOrder): string {
   if (order.canceledAt !== null) {
-    return "This order was canceled";
+    return "This Order Was Canceled";
   }
 
   if (order.paymentStatus === PaymentStatus.Pending) {
-    return "Your order is waiting for payment";
+    return "Your Order Is Waiting for Payment";
   }
 
-  return "Thank you for your order";
+  return "Thank You for Your Order";
 }
 
 function lede(order: CustomerOrder): string {

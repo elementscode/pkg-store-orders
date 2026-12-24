@@ -16,7 +16,7 @@ import { FulfillmentBadge, PaymentBadge } from "../../templates/order-status";
 )>
   <div class="store-orders-account-order">
     <header class="store-orders-account-order-head">
-      <a class="store-orders-account-order-back" href={links.orders}>Your orders</a>
+      <a class="store-orders-account-order-back" href={links.orders}>Your Orders</a>
       <h1 class="store-orders-account-order-heading">{data.title}</h1>
       <div class="store-orders-account-order-meta">
         <span>Placed {formatDay(data.order.placedAt)}</span>

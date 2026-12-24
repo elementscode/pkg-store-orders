@@ -21,7 +21,7 @@ export default function load(req: Request, res: Response): ShippingRatesData {
   authorize(StoreOrdersAction.ManageSettings);
 
   return {
-    title: "Shipping rates",
+    title: "Shipping Rates",
     currency: storeOrdersOptions().currency,
     rates: listShippingRates(),
   };
