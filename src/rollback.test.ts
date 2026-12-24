@@ -1,6 +1,6 @@
 /** @test tx=false */
 
-import { ForbiddenError, db, test, assert, equal } from "@elements/app";
+import { ForbiddenError, db, session, test, assert, equal } from "@elements/app";
 import { configure } from "./configure";
 import { Carrier, OrderEventKind, PaymentStatus } from "./models";
 import { findOrder, listOrders } from "./orders";
@@ -117,6 +117,8 @@ test("hooks that reject", () => {
       const placed = makeOrder(place, email);
       const order = recordPayment(placed.id, paymentOf(placed));
       let fulfilled = 0;
+
+      session.login(crypto.randomUUID());
 
       configure({}, {
         authorize: async () => {

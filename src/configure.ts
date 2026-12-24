@@ -1,4 +1,4 @@
-import { ForbiddenError, Request, session } from "@elements/app";
+import { AuthError, ForbiddenError, Request, session } from "@elements/app";
 import {
   Fulfillment,
   Order,
@@ -188,8 +188,8 @@ function missing(name: string): Error {
 /**
  * Throws unless the app's `authorize` hook returns `true` for the action.
  * No hook, `false`, no return value and any other value all refuse. With
- * nobody signed in, every action but Shop is refused and the hook is not
- * asked. The
+ * nobody signed in, every action but Shop throws an AuthError and the hook
+ * is not asked. The
  * hook's answer is waited for, so a hook that reads the user's roles from
  * the database refuses before anything is loaded or written. An error the
  * hook throws, such as an AuthError that sends a signed-out person to sign
@@ -204,9 +204,11 @@ export function authorize(action: StoreOrdersAction): void {
 
 /** @server */
 export async function authorizeAsync(action: StoreOrdersAction): Promise<void> {
-  // Nobody is signed in: the package refuses, and the hook is not asked.
+  // Nobody is signed in: the package refuses with the error a missing
+  // sign-in gives, so an app's sign-in redirect answers it, and the hook is
+  // not asked.
   if (!PUBLIC_ACTIONS.includes(action) && !session.isLoggedIn()) {
-    throw new ForbiddenError();
+    throw new AuthError();
   }
 
   if (!hooks.authorize) {

@@ -1,4 +1,4 @@
-import { ForbiddenError, Request, Response, session, test, assert, equal, throws } from "@elements/app";
+import { AuthError, ForbiddenError, Request, Response, session, test, assert, equal, throws } from "@elements/app";
 import { allows, authorize, configure } from "./configure";
 import { Carrier, StoreOrdersAction } from "./models";
 import { findOrder, listOrders } from "./orders";
@@ -129,6 +129,15 @@ test("authorize, settings and customers", () => {
     for (const [name, call] of everyGuarded()) {
       const error = throws(call);
 
+      assert(error instanceof ForbiddenError || error instanceof AuthError, `${name}: got ${error}`);
+    }
+
+    // Signed in, the missing hook is what refuses.
+    session.login(crypto.randomUUID());
+
+    for (const [name, call] of everyGuarded()) {
+      const error = throws(call);
+
       assert(error instanceof ForbiddenError, `${name}: got ${error}`);
     }
   });
@@ -167,8 +176,7 @@ test("authorize, settings and customers", () => {
     for (const [name, call] of Object.entries(staff)) {
       const error = throws(call);
 
-      assert(error instanceof ForbiddenError, `${name}: got ${error}`);
-      equal(error.message, "");
+      assert(error instanceof AuthError, `${name}: got ${error}`);
     }
 
     equal(asked, []);
@@ -207,6 +215,7 @@ test("authorize, settings and customers", () => {
   test("a hook that returns nothing is refused", () => {
     const nothing = (() => undefined) as unknown as () => boolean;
 
+    session.login(crypto.randomUUID());
     configure({}, { authorize: nothing });
 
     const error = throws(() => authorize(StoreOrdersAction.Read));
@@ -226,6 +235,7 @@ test("authorize, settings and customers", () => {
   });
 
   test("an async hook that returns false is refused", () => {
+    session.login(crypto.randomUUID());
     configure({}, { authorize: async () => false });
 
     const error = throws(() => ordersLoad(REQUEST, RESPONSE));
@@ -237,6 +247,7 @@ test("authorize, settings and customers", () => {
   test("an async hook that rejects refuses a refund before the payment vendor is asked", () => {
     let asked = 0;
 
+    session.login(crypto.randomUUID());
     configure({}, { authorize: () => true });
 
     const order = makePaidOrder(makePlace());
