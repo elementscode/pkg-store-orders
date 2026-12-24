@@ -804,6 +804,11 @@ export function fulfill(orderId: string, input: FulfillInput): Fulfillment {
       throw new ValidationError(`Order #${order.number} was canceled.`);
     }
 
+    // Nothing ships before it is paid for.
+    if (order.paidAt === null) {
+      throw new ValidationError(`Order #${order.number} is not paid.`);
+    }
+
     const lines = linesToFulfill(order, input.lines);
 
     if (lines.length === 0) {

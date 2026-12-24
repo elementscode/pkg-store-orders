@@ -1,11 +1,23 @@
-import { NotFoundError, Request, Response, session, test, assert, equal, throws } from "@elements/app";
+import {
+  NotFoundError,
+  Request,
+  Response,
+  ValidationError,
+  session,
+  test,
+  assert,
+  equal,
+  throws,
+} from "@elements/app";
 import { configure } from "./configure";
 import { Carrier, StoreOrdersAction, lastPage, pageNumber } from "./models";
+import { findOrder } from "./orders";
 import orderLoad from "./pages/order";
 import { Order } from "./pages/order/template";
 import ordersLoad from "./pages/orders";
 import { Orders } from "./pages/orders/template";
-import { fulfill, refund } from "./services";
+import { fulfillOrder } from "./rpc";
+import { fulfill, recordPayment, refund } from "./services";
 import {
   LINKS,
   allowAll,
@@ -13,6 +25,7 @@ import {
   makeOrder,
   makePaidOrder,
   makePlace,
+  paymentOf,
   strayAddresses,
 } from "./test-store";
 
@@ -135,6 +148,42 @@ test("merchant pages", () => {
     equal(data.canFulfill, false);
     equal(data.canRefund, false);
     assert(!page.includes("Fulfill…"), "there is no Fulfill button");
+  });
+
+  test("an order that is not paid is not shipped, and its page has no Fulfill button", () => {
+    let shipped = 0;
+    let mailed = 0;
+
+    allowAll({
+      onFulfilled: () => {
+        shipped += 1;
+      },
+      onShippedEmail: () => {
+        mailed += 1;
+      },
+    });
+
+    const order = makeOrder(makePlace());
+    const byRpc = throws(() => fulfillOrder(order.id, { carrier: Carrier.Ups }));
+    const direct = throws(() => fulfill(order.id, { carrier: Carrier.Ups, notify: false }));
+    const data = orderLoad(request({ number: String(order.number) }), RESPONSE);
+    const page = new Order({ data, links: LINKS }).toHtml();
+
+    assert(byRpc instanceof ValidationError, `fulfillOrder: got ${byRpc}`);
+    equal(byRpc.message, `Order #${order.number} is not paid.`);
+    assert(direct instanceof ValidationError, `fulfill: got ${direct}`);
+    equal(findOrder(order.id).fulfillments.length, 0);
+    equal(shipped, 0);
+    equal(mailed, 0);
+    equal(data.canFulfill, false);
+    assert(!page.includes("Fulfill…"), "there is no Fulfill button");
+
+    // Paid, the same order ships.
+    recordPayment(order.id, paymentOf(order), undefined, { notify: false });
+
+    equal(orderLoad(request({ number: String(order.number) }), RESPONSE).canFulfill, true);
+    equal(fulfillOrder(order.id, { carrier: Carrier.Ups }).fulfillments.length, 1);
+    equal(shipped, 1);
   });
 
   test("a number that is no order is not found", () => {

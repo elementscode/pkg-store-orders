@@ -10,8 +10,17 @@
 import { db, test, equal } from "@elements/app";
 import { Carrier } from "./models";
 import { findOrder } from "./orders";
-import { fulfill, placeOrder } from "./services";
-import { Place, addressIn, allowAll, makeEmail, makePlace, removeLeftovers, twoLines } from "./test-store";
+import { fulfill, placeOrder, recordPayment } from "./services";
+import {
+  Place,
+  addressIn,
+  allowAll,
+  makeEmail,
+  makePlace,
+  paymentOf,
+  removeLeftovers,
+  twoLines,
+} from "./test-store";
 
 const RACERS = 8;
 
@@ -78,6 +87,9 @@ test("store orders under concurrency", () => {
         shippingRateId: place.express.id,
         lines: twoLines().map((line) => ({ ...line, quantity: RACERS })),
       });
+
+      // A shipment is recorded for a paid order.
+      recordPayment(order.id, paymentOf(order), undefined, { notify: false });
 
       const forward = order.lines.map((line) => ({ lineId: line.id, quantity: 1 }));
       const backward = [...forward].reverse();

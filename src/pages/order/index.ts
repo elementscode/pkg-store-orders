@@ -40,7 +40,7 @@ export default function load(req: Request, res: Response): OrderData {
   return {
     title: `Order #${order.number}`,
     order,
-    canFulfill: allows(StoreOrdersAction.Fulfill),
+    canFulfill: order.paidAt !== null && allows(StoreOrdersAction.Fulfill),
     canRefund: allows(StoreOrdersAction.Refund),
   };
 }
