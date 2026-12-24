@@ -617,6 +617,19 @@ function linesToFulfill(order: Order, asked: LineQuantity[] | undefined): LineQu
 }
 
 function insertFulfillmentLines(fulfillmentId: string, lines: LineQuantity[]): void {
+  // The trigger on fulfillmentLines locks the order's line each row ships,
+  // after the row's foreign key has taken a weaker lock on it. The lines
+  // are locked here first, in the order of their ids: two shipments of one
+  // order recorded at once would otherwise each hold a lock the other
+  // waits for, whatever order they name the lines in.
+  db.query`
+    select id
+    from storeOrders.lines
+    where id = any(${lines.map((each) => each.lineId)}::uuid[])
+    order by id
+    for update
+  `;
+
   const rows = lines.map((each) => {
     return sql`(
       ${fulfillmentId}::uuid,
