@@ -3,6 +3,9 @@
   description: "Checkout and orders for an online store. It records payments, shipments and refunds, applies shipping and tax rates, and has order pages for merchant and shopper.",
   keywords: ["e-commerce", "ecommerce", "fulfillment", "purchases", "delivery", "order confirmation", "place an order"],
   version: "0.1.0",
+  engines: {
+    elements: ">=0.39.0-0",
+  },
 
   package: {
     peerDependencies: {
