@@ -384,7 +384,16 @@ for a cart that has lines, and keeps no field longer than its maximum.
 order waits for its payment, the checkout starts its form from the order,
 and continuing again goes on with the same order. A waiting order is
 canceled when the shopper continues with a changed address, rate or cart,
-and when its payment cannot be started.
+and when its payment cannot be started. Opening `checkout` with
+`?canceled=<token>` changes no order: the page says the payment was not
+completed, and for an unpaid order the cart cannot continue it calls the
+`@rpc` function `checkoutCancel` with the token.
+
+An order's `token` is the shopper's: it opens the order's page and cancels
+the order while it is unpaid. `listOrders`, `ordersOfUser`, the `orders`
+and `order` pages and `fulfillOrder` and `refundOrder` return orders
+without it. `findOrder`, `findOrderByNumber` and `findOrderByToken` return
+it, for the app's hooks and emails.
 
 `test-payment` reads the order's token from the `:token` segment of its
 route. Its Pay button calls the `@rpc` function `checkoutPayTest`, which
@@ -469,7 +478,7 @@ for a shipment. `elements man email` covers sending in development.
 
 | `StoreOrdersAction` | Guards |
 |---|---|
-| `Shop` | The `checkout`, `checkout-return`, `test-payment` and `confirmation` pages, `checkoutQuote`, `checkoutSaveDraft`, `checkoutPlace`, `checkoutPayTest`. |
+| `Shop` | The `checkout`, `checkout-return`, `test-payment` and `confirmation` pages, `checkoutQuote`, `checkoutSaveDraft`, `checkoutPlace`, `checkoutPayTest`, `checkoutCancel`. |
 | `ReadOwn` | The `account-orders` and `account-order` pages. |
 | `Read` | The `orders`, `order` and `customers` pages. |
 | `Fulfill` | `fulfillOrder`, and the Fulfill button of the `order` page. |

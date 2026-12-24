@@ -33,7 +33,17 @@ import { CheckoutReturn } from "./pages/checkout-return/template";
 import confirmationLoad from "./pages/confirmation";
 import { Confirmation } from "./pages/confirmation/template";
 import { saveShippingRate, saveTaxRate } from "./rates";
-import { checkoutPlace, checkoutQuote, checkoutSaveDraft } from "./rpc";
+import customersLoad from "./pages/customers";
+import orderLoad from "./pages/order";
+import ordersLoad from "./pages/orders";
+import {
+  checkoutCancel,
+  checkoutPlace,
+  checkoutQuote,
+  checkoutSaveDraft,
+  fulfillOrder,
+  refundOrder,
+} from "./rpc";
 import {
   fulfill,
   placeCartOrder,
@@ -45,6 +55,7 @@ import {
   Place,
   RETURN_LINKS,
   addressIn,
+  allowAll,
   confirmedOf,
   makeEmail,
   makeOrder,
@@ -217,7 +228,7 @@ test("storefront", () => {
     equal(data.quote.taxCents, 464);
   });
 
-  test("coming back from the payment page with an order of no cart cancels it and says so", () => {
+  test("opening the checkout with an order's token cancels nothing: the page cancels an order of no cart through the rpc", () => {
     let released = 0;
 
     shop(twoLines(), {
@@ -226,13 +237,65 @@ test("storefront", () => {
       },
     });
 
-    const order = makeOrder(makePlace());
+    const place = makePlace();
+    const order = makeOrder(place);
+    const paid = makePaidOrder(place);
+
+    // The address alone, opened any number of times, changes no order.
     const data = checkoutLoad(request({}, { canceled: order.token }), RESPONSE);
 
+    checkoutLoad(request({}, { canceled: order.token }), RESPONSE);
+
     assert(data.notice.includes("not completed"), `got ${data.notice}`);
+    equal(findOrder(order.id).canceledAt, null);
+    equal(released, 0);
+    equal(data.cancelToken, order.token);
+
+    // A token of no order, and of a paid order, gives the page nothing to cancel.
+    equal(checkoutLoad(request({}, { canceled: "no-such-token" }), RESPONSE).notice, "");
+    equal(checkoutLoad(request({}, { canceled: "no-such-token" }), RESPONSE).cancelToken, "");
+    equal(checkoutLoad(request({}, { canceled: paid.token }), RESPONSE).cancelToken, "");
+    equal(checkoutLoad(request({}), RESPONSE).cancelToken, "");
+
+    // The page's rpc cancels the order whose token it is given, once.
+    checkoutCancel(order.token);
+    checkoutCancel(order.token);
+
     assert(findOrder(order.id).canceledAt !== null, "the order is canceled");
     equal(released, 1);
-    equal(checkoutLoad(request({}, { canceled: "no-such-token" }), RESPONSE).notice, "");
+    equal(checkoutLoad(request({}, { canceled: order.token }), RESPONSE).cancelToken, "");
+
+    // It cancels no paid order, and a token of no order is not found.
+    checkoutCancel(paid.token);
+
+    equal(findOrder(paid.id).canceledAt, null);
+    assert(throws(() => checkoutCancel("no-such-token")) instanceof NotFoundError);
+    assert(throws(() => checkoutCancel(String(order.number))) instanceof NotFoundError);
+    assert(throws(() => checkoutCancel(order.id)) instanceof NotFoundError);
+  });
+
+  test("the merchant's lists, the order page and its rpc functions carry no order's token", () => {
+    const place = makePlace();
+    const email = makeEmail();
+
+    allowAll();
+
+    const order = makePaidOrder(place, email);
+    const listed = listOrders({ email });
+    const ofUser = ordersLoad(request({}, { q: email }), RESPONSE);
+    const one = orderLoad(request({ number: String(order.number) }), RESPONSE);
+    const shipped = fulfillOrder(order.id, { carrier: Carrier.Ups, notify: false });
+    const refunded = refundOrder(order.id, { reason: "", restock: false });
+
+    for (const sent of [listed, ofUser, one, shipped, refunded, customersLoad(request({}, { q: email }), RESPONSE)]) {
+      const text = JSON.stringify(sent);
+
+      assert(text.includes(email) || text.includes(String(order.number)), "the order is in what was sent");
+      assert(!text.includes(order.token), "the token is not in what was sent");
+      assert(!text.includes('"token"'), "nothing named token is sent");
+    }
+
+    equal(findOrder(order.id).token, order.token);
   });
 
   test("a guest who leaves the payment page finds the checkout as they filled it", () => {
@@ -254,7 +317,7 @@ test("storefront", () => {
 
     checkoutPlace(cart, { ...formFor(place, email), shippingRateId: place.express.id });
 
-    const order = listOrders({ email }).orders[0];
+    const order = findOrder(listOrders({ email }).orders[0].id);
 
     // By the payment page's cancel link, by the Back button and by opening
     // the page again: the same fields each time.
@@ -313,7 +376,7 @@ test("storefront", () => {
 
     const first = checkoutPlace(cart, formFor(place, email));
 
-    checkoutLoad(request({}, { canceled: listOrders({ email }).orders[0].token }), RESPONSE);
+    checkoutLoad(request({}, { canceled: findOrder(listOrders({ email }).orders[0].id).token }), RESPONSE);
 
     const again = checkoutPlace(cart, formFor(place, email));
     const orders = listOrders({ email });
@@ -396,7 +459,7 @@ test("storefront", () => {
     shop(twoLines());
     checkoutPlace(cart, formFor(place, email));
 
-    const order = listOrders({ email }).orders[0];
+    const order = findOrder(listOrders({ email }).orders[0].id);
 
     recordPayment(order.id, paymentOf(findOrder(order.id)), undefined, { notify: false });
 
@@ -524,7 +587,7 @@ test("storefront", () => {
     checkoutSaveDraft(cart, fields);
     checkoutPlace(cart, { ...formFor(place, email), shippingRateId: place.express.id });
 
-    const order = listOrders({ email }).orders[0];
+    const order = findOrder(listOrders({ email }).orders[0].id);
     const data = checkoutLoad(request({}, { canceled: order.token }), RESPONSE);
 
     equal(data.form, fields);
@@ -541,7 +604,7 @@ test("storefront", () => {
     checkoutSaveDraft(cart, fieldsFor(place, email));
     checkoutPlace(cart, formFor(place, email));
 
-    const order = listOrders({ email }).orders[0];
+    const order = findOrder(listOrders({ email }).orders[0].id);
     const before = findCheckoutDraft(cart);
 
     recordPayment(order.id, paymentOf(findOrder(order.id)), undefined, { notify: false });
@@ -767,7 +830,7 @@ test("storefront", () => {
     });
 
     const started = checkoutPlace(cart,formFor(place, "someone.else@test.dev"));
-    const placed = listOrders({ email }).orders[0];
+    const placed = findOrder(listOrders({ email }).orders[0].id);
 
     equal(started.url, `https://pay.test/${placed.token}`);
     equal(placed.userId, userId);

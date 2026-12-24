@@ -284,7 +284,6 @@ export interface OrderEvent {
 export interface OrderSummary {
   id: string;
   number: number;
-  token: string;
   userId: string | null;
   email: string;
   customerName: string;
@@ -305,9 +304,13 @@ export interface OrderSummary {
 /**
  * A whole order: what was sold, where it ships, what it cost, how it was
  * paid, and everything that happened to it. The totals and the two statuses
- * are computed when the order is read.
+ * are computed when the order is read. token is the random value in the
+ * link to the order's confirmation page: whoever holds it reads the order,
+ * pays it and cancels it while it is unpaid, so no list and no merchant's
+ * page carries it.
  */
 export interface Order extends OrderSummary {
+  token: string;
   shippingRateName: string;
   paidCents: number | null;
   processorFeeCents: number | null;
@@ -320,6 +323,16 @@ export interface Order extends OrderSummary {
   fulfillments: Fulfillment[];
   refunds: Refund[];
   events: OrderEvent[];
+}
+
+/** An order as the merchant's pages and `@rpc` functions send it to a browser: without its token. */
+export type MerchantOrder = Omit<Order, "token">;
+
+/** The part of an order a merchant's browser is sent. */
+export function merchantOrderOf(order: Order): MerchantOrder {
+  const { token, ...rest } = order;
+
+  return rest;
 }
 
 /** A line of an order as its customer sees it. */
@@ -890,7 +903,10 @@ export function counted(count: number, one: string, many: string): string {
  * What refunding units of an order's lines comes to: their amounts plus
  * the tax that was charged on them.
  */
-export function refundAmountOf(order: Order, lines: LineQuantity[]): number {
+export function refundAmountOf(
+  order: Pick<Order, "lines" | "taxLines">,
+  lines: LineQuantity[],
+): number {
   let amountCents = 0;
 
   for (const each of lines) {

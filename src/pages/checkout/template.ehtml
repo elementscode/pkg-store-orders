@@ -20,7 +20,7 @@ import {
   chosenRateId,
   formatMoney,
 } from "../../models";
-import { checkoutPlace, checkoutQuote, checkoutSaveDraft } from "../../rpc";
+import { checkoutCancel, checkoutPlace, checkoutQuote, checkoutSaveDraft } from "../../rpc";
 import { OrderTotals } from "../../templates/order-totals";
 
 /* What the page keeps while it is open. saving is true while a save of the
@@ -185,6 +185,27 @@ function place(data: CheckoutData, links: CheckoutLinks, state: CheckoutState): 
   }
 }
 
+/* Cancels the order the shopper left the payment page of, when the page was
+   given one: an unpaid order the cart cannot continue. It runs once the
+   page is in the browser, so opening the address cancels nothing by
+   itself. A cancel that fails is not reported: the order's hold on its
+   stock ends when its time is up. */
+function cancelReturned(data: CheckoutData): void {
+  const token = data.cancelToken;
+
+  if (token === "") {
+    return;
+  }
+
+  data.cancelToken = "";
+
+  try {
+    checkoutCancel(token);
+  } catch (e) {
+    // Not reported: the shopper's cart and form are as they were.
+  }
+}
+
 /**
  * The checkout: the contact email, the shipping address and the shipping
  * method at the start, and the order summary beside them. The summary is
@@ -203,7 +224,7 @@ function place(data: CheckoutData, links: CheckoutLinks, state: CheckoutState): 
     unsaved: false,
   },
 )>
-  <div class="store-orders-checkout">
+  <div class="store-orders-checkout" oninsert={() => cancelReturned(data)}>
     <Empty
       e:if={data.lines.length === 0}
       title="Your cart is empty"

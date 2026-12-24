@@ -44,11 +44,12 @@ function endOf(day: string): Sql {
   return sql`((${day}::date + 1)::timestamp at time zone ${serverZone()})`;
 }
 
-/* The columns of an order a list shows, from the orderTotals view. */
+/* The columns of an order a list shows, from the orderTotals view. The
+   order's token is not one of them: a list goes to a merchant's browser,
+   and the token is the shopper's. */
 const SUMMARY_COLUMNS = sql`
   o.id,
   o.number,
-  o.token,
   o.userId,
   o.email,
   o.customerName,
@@ -101,6 +102,7 @@ interface EventRow {
 
 /* A whole order as one row: its child rows arrive as JSON arrays. */
 interface OrderRow extends OrderSummary {
+  token: string;
   shippingRateName: string;
   paidCents: number | null;
   processorFeeCents: number | null;
@@ -196,6 +198,7 @@ function readOrders(where: Sql): Order[] {
   const rows = db.query<OrderRow>`
     select
       ${SUMMARY_COLUMNS},
+      o.token,
       o.shippingRateName,
       o.paidCents,
       o.processorFeeCents,

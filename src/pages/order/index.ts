@@ -1,6 +1,6 @@
 import { Request, Response } from "@elements/app";
 import { allows, authorize } from "../../configure";
-import { Order, StoreOrdersAction } from "../../models";
+import { MerchantOrder, StoreOrdersAction, merchantOrderOf } from "../../models";
 import { findOrderByNumber } from "../../orders";
 
 /**
@@ -14,10 +14,13 @@ export interface OrderLinks {
   ordersOf: (email: string) => string;
 }
 
-/** What the page of one order shows. */
+/**
+ * What the page of one order shows. order is the order without its token,
+ * which is the shopper's.
+ */
 export interface OrderData {
   title: string;
-  order: Order;
+  order: MerchantOrder;
 
   /** Whether the app's authorize hook lets this person record a shipment, and refund. */
   canFulfill: boolean;
@@ -39,7 +42,7 @@ export default function load(req: Request, res: Response): OrderData {
 
   return {
     title: `Order #${order.number}`,
-    order,
+    order: merchantOrderOf(order),
     canFulfill: order.paidAt !== null && allows(StoreOrdersAction.Fulfill),
     canRefund: allows(StoreOrdersAction.Refund),
   };

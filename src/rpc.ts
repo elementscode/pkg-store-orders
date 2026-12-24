@@ -11,6 +11,7 @@ import {
   CheckoutFields,
   FulfillInput,
   MOST_CART_TOKEN,
+  MerchantOrder,
   Order,
   OrderLineInput,
   PaymentMode,
@@ -22,8 +23,9 @@ import {
   StoreOrdersAction,
   TaxRate,
   TaxRateInput,
+  merchantOrderOf,
 } from "./models";
-import { findOrder } from "./orders";
+import { findOrder, findOrderByToken } from "./orders";
 import {
   listShippingRates,
   listTaxRates,
@@ -44,27 +46,62 @@ import {
 import { NoPaymentProviderError, paymentMode } from "./test-payment";
 
 /**
- * Records a shipment of an order and returns the order as it now is.
+ * Records a shipment of an order and returns the order as it now is,
+ * without its token. Only the lines, the carrier and the tracking number
+ * are read from the browser's object: the shipment is dated now and its
+ * email is sent.
  *
  * @rpc
  */
-export function fulfillOrder(orderId: string, input: FulfillInput): Order {
+export function fulfillOrder(orderId: string, input: FulfillInput): MerchantOrder {
   authorize(StoreOrdersAction.Fulfill);
-  fulfill(orderId, input);
 
-  return findOrder(orderId);
+  fulfill(orderId, {
+    lines: input?.lines,
+    carrier: input?.carrier,
+    trackingNumber: input?.trackingNumber,
+  });
+
+  return merchantOrderOf(findOrder(orderId));
 }
 
 /**
- * Refunds an order and returns the order as it now is.
+ * Refunds an order and returns the order as it now is, without its token.
+ * Only the lines, the amount, the reason and whether to restock are read
+ * from the browser's object: the refund is dated now.
  *
  * @rpc
  */
-export function refundOrder(orderId: string, input: RefundInput): Order {
+export function refundOrder(orderId: string, input: RefundInput): MerchantOrder {
   authorize(StoreOrdersAction.Refund);
-  refund(orderId, input);
 
-  return findOrder(orderId);
+  refund(orderId, {
+    lines: input?.lines,
+    amountCents: input?.amountCents,
+    reason: input?.reason,
+    restock: input?.restock === true,
+  });
+
+  return merchantOrderOf(findOrder(orderId));
+}
+
+/**
+ * Cancels the unpaid order with a token, for the shopper who holds it: the
+ * checkout calls it for an order whose payment page the shopper left and
+ * that the cart can no longer continue, so the stock it held is released.
+ * The token is the permission, as it is for the order's page. A paid order
+ * and a canceled one are left as they are.
+ *
+ * @rpc
+ */
+export function checkoutCancel(token: string): void {
+  authorize(StoreOrdersAction.Shop);
+
+  const order = findOrderByToken(text(token).slice(0, MOST_CART_TOKEN));
+
+  if (order.paidAt === null) {
+    cancelOrder(order.id);
+  }
 }
 
 /**

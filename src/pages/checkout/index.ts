@@ -14,6 +14,7 @@ import {
   CheckoutDraft,
   CheckoutFields,
   Country,
+  MOST_CART_TOKEN,
   Order,
   OrderLineInput,
   Quote,
@@ -22,7 +23,6 @@ import {
 } from "../../models";
 import { findOrder, findOrderByToken, listOrders, pendingOrderOfCart } from "../../orders";
 import { listShippingRates, quote } from "../../rates";
-import { cancelOrder } from "../../services";
 
 export type { CheckoutFields };
 
@@ -63,6 +63,14 @@ export interface CheckoutData {
 
   /** A line to show above the form, such as that a payment was not completed. */
   notice: string;
+
+  /**
+   * The token of an unpaid order the shopper came back from the payment
+   * page of and that the cart cannot continue, or "". The page cancels it
+   * with the checkoutCancel rpc function once it is open, because opening
+   * an address cancels nothing.
+   */
+  cancelToken: string;
 }
 
 /* The countries some active shipping rate ships to. A rate with no
@@ -102,32 +110,43 @@ function lastAddress(userId: string | null): Address | null {
   return latest ? findOrder(latest.id).shipping : null;
 }
 
-/* A shopper who left the payment page comes back with the order's token.
-   The order of the shopper's cart stays as it is, waiting for its payment:
-   the form starts with what it holds, and continuing goes on with it. An
-   unpaid order that is not the cart's waiting order can never be continued,
-   so it is canceled and the stock it held is released. Returns the line the
-   page says, or nothing for a token of no unpaid order. */
-function returnedNotice(token: unknown, pending: Order | null): string {
-  if (typeof token !== "string" || token === "") {
-    return "";
+/* What the page does about the order a shopper left the payment page of. */
+interface Returned {
+  /** The line the page says, or "" for a token of no unpaid order. */
+  notice: string;
+
+  /** The token of an order for the page to cancel, or "". */
+  cancelToken: string;
+}
+
+/* A shopper who left the payment page comes back with the order's token in
+   the address. Opening an address changes nothing: the page only reads the
+   order. The order of the shopper's cart stays as it is, waiting for its
+   payment, and continuing goes on with it. An unpaid order that is not the
+   cart's waiting order can never be continued, so the page is given its
+   token, and the page's template cancels it with the checkoutCancel rpc
+   function, which releases the stock it held. */
+function returnedOrder(token: unknown, pending: Order | null): Returned {
+  const nothing = { notice: "", cancelToken: "" };
+
+  if (typeof token !== "string" || token === "" || token.length > MOST_CART_TOKEN) {
+    return nothing;
   }
 
   try {
     const order = findOrderByToken(token);
 
     if (order.paidAt !== null) {
-      return "";
+      return nothing;
     }
 
-    if (order.id !== pending?.id) {
-      cancelOrder(order.id);
-    }
+    return {
+      notice: "Your payment was not completed, and you have not been charged. Your cart is unchanged.",
+      cancelToken: order.id !== pending?.id && order.canceledAt === null ? order.token : "",
+    };
   } catch (error) {
-    return "";
+    return nothing;
   }
-
-  return "Your payment was not completed, and you have not been charged. Your cart is unchanged.";
 }
 
 /* The draft of a cart's checkout form when the form starts with it: when
@@ -195,7 +214,9 @@ function firstQuote(
  * A signed-in shopper's email is the account's, whatever the draft holds. It
  * reads `canceled` from the query string,
  * the token of an order whose payment page the shopper left, and says that
- * the payment was not completed. It has a route's signature, so it can call
+ * the payment was not completed. It changes no order: an order the cart
+ * cannot continue is canceled by the page, through an rpc function. It has
+ * a route's signature, so it can call
  * redirect() or set a status, cookie or header.
  *
  * @server
@@ -207,7 +228,7 @@ export default function load(req: Request, res: Response): CheckoutData {
   const lines = readCartLines(req);
   const cartToken = readCartToken(req);
   const pending = cartToken === null ? null : pendingOrderOfCart(cartToken);
-  const notice = returnedNotice(req.query.canceled, pending);
+  const returned = returnedOrder(req.query.canceled, pending);
   const userId = currentUserId();
   const accountEmail = userId === null ? null : currentUserEmail();
   const draft = draftToStart(cartToken, pending);
@@ -238,6 +259,7 @@ export default function load(req: Request, res: Response): CheckoutData {
     },
     lines,
     quote: priced,
-    notice,
+    notice: returned.notice,
+    cancelToken: returned.cancelToken,
   };
 }
