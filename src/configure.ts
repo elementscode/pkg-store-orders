@@ -1,6 +1,7 @@
 import { AuthError, ForbiddenError, Request, session } from "@elements/app";
 import {
   Fulfillment,
+  HookOrder,
   Order,
   OrderConfirmationData,
   OrderLineInput,
@@ -104,19 +105,24 @@ export interface StoreOrdersHooks {
   refundPayment?: (order: Order, amountCents: number) => RefundResult | Promise<RefundResult>;
 
   /** An order was placed and is not paid yet. A store holds its stock here. A throw refuses the order. */
-  onPlaced?: (order: Order, context: PlacedContext) => unknown;
+  onPlaced?: (order: HookOrder, context: PlacedContext) => unknown;
 
-  /** An order was paid. */
-  onPaid?: (order: Order) => unknown;
+  /**
+   * An order was paid. `order.cartToken` is the token of the cart it was
+   * placed from, or null, and a store marks that cart ordered here: the
+   * payment and the cart then change in one transaction, whichever way the
+   * payment arrived.
+   */
+  onPaid?: (order: HookOrder) => unknown;
 
   /** A shipment of an order was recorded. */
-  onFulfilled?: (fulfillment: Fulfillment, order: Order) => unknown;
+  onFulfilled?: (fulfillment: Fulfillment, order: HookOrder) => unknown;
 
   /** An order was refunded. `refund.restocked` says whether its lines go back into stock. */
-  onRefunded?: (refund: Refund, order: Order) => unknown;
+  onRefunded?: (refund: Refund, order: HookOrder) => unknown;
 
   /** An unpaid order was canceled. A store releases the stock it held here. */
-  onCanceled?: (order: Order) => unknown;
+  onCanceled?: (order: HookOrder) => unknown;
 
   /**
    * The confirmation email of a paid order is due. The app sends its own
@@ -432,12 +438,12 @@ export async function refundPaymentAsync(
  * @server
  * @redirect to=reportPlacedAsync
  */
-export function reportPlaced(order: Order, context: PlacedContext): void {
+export function reportPlaced(order: HookOrder, context: PlacedContext): void {
   throw redirected("reportPlaced");
 }
 
 /** @server */
-export async function reportPlacedAsync(order: Order, context: PlacedContext): Promise<void> {
+export async function reportPlacedAsync(order: HookOrder, context: PlacedContext): Promise<void> {
   if (hooks.onPlaced) {
     await hooks.onPlaced(order, context);
   }
@@ -450,12 +456,12 @@ export async function reportPlacedAsync(order: Order, context: PlacedContext): P
  * @server
  * @redirect to=reportPaidAsync
  */
-export function reportPaid(order: Order): void {
+export function reportPaid(order: HookOrder): void {
   throw redirected("reportPaid");
 }
 
 /** @server */
-export async function reportPaidAsync(order: Order): Promise<void> {
+export async function reportPaidAsync(order: HookOrder): Promise<void> {
   if (hooks.onPaid) {
     await hooks.onPaid(order);
   }
@@ -468,12 +474,12 @@ export async function reportPaidAsync(order: Order): Promise<void> {
  * @server
  * @redirect to=reportFulfilledAsync
  */
-export function reportFulfilled(fulfillment: Fulfillment, order: Order): void {
+export function reportFulfilled(fulfillment: Fulfillment, order: HookOrder): void {
   throw redirected("reportFulfilled");
 }
 
 /** @server */
-export async function reportFulfilledAsync(fulfillment: Fulfillment, order: Order): Promise<void> {
+export async function reportFulfilledAsync(fulfillment: Fulfillment, order: HookOrder): Promise<void> {
   if (hooks.onFulfilled) {
     await hooks.onFulfilled(fulfillment, order);
   }
@@ -486,12 +492,12 @@ export async function reportFulfilledAsync(fulfillment: Fulfillment, order: Orde
  * @server
  * @redirect to=reportRefundedAsync
  */
-export function reportRefunded(refund: Refund, order: Order): void {
+export function reportRefunded(refund: Refund, order: HookOrder): void {
   throw redirected("reportRefunded");
 }
 
 /** @server */
-export async function reportRefundedAsync(refund: Refund, order: Order): Promise<void> {
+export async function reportRefundedAsync(refund: Refund, order: HookOrder): Promise<void> {
   if (hooks.onRefunded) {
     await hooks.onRefunded(refund, order);
   }
@@ -504,12 +510,12 @@ export async function reportRefundedAsync(refund: Refund, order: Order): Promise
  * @server
  * @redirect to=reportCanceledAsync
  */
-export function reportCanceled(order: Order): void {
+export function reportCanceled(order: HookOrder): void {
   throw redirected("reportCanceled");
 }
 
 /** @server */
-export async function reportCanceledAsync(order: Order): Promise<void> {
+export async function reportCanceledAsync(order: HookOrder): Promise<void> {
   if (hooks.onCanceled) {
     await hooks.onCanceled(order);
   }

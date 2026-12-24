@@ -69,7 +69,8 @@ storeOrders.configure({}, {
 `authorize` and the three cart hooks are required for a checkout. The
 imported file is under Hooks. An app with no payment vendor passes no
 payment hook. In development its checkout leads to the test payment page,
-where Pay records the payment with no card. On a deploy machine
+where Pay records the payment with no card and calls `onPaid`, as a
+vendor's payment does. On a deploy machine
 `checkoutPlace` throws a `NoPaymentProviderError`, the test payment page is
 a 404 and no order can be paid. `Shop` is the checkout
 and an order's page by its token, which this hook opens to a shopper with
@@ -154,29 +155,20 @@ Each member of `links` is required. With `null` the page draws no button to
 that page.
 
 The `load` of `checkout-return` records the payment and redirects nowhere.
-The app's route redirects when `data.confirmed` is true. With
-`@elements/store-cart` it also marks the cart of a paid order ordered, so
-the shopper's next add starts a new cart. An app with another cart leaves
-out the lines that name `cart` and `waiting`.
+The app's route redirects when `data.confirmed` is true. Opening the page
+marks no cart: the app's `onPaid` hook marks the cart of a paid order
+ordered, as Hooks shows.
 
 ```ts app/pages/checkout-return/index.ts
 import { Request, Response, redirect } from "@elements/app";
-import * as storeCart from "@elements/store-cart";
-import * as storeOrders from "@elements/store-orders";
 import load from "@elements/store-orders/pages/checkout-return";
 import html from "./template";
 
 export default function route(req: Request, res: Response) {
-  const cart = storeCart.cartOf(req);
-  const waiting = cart.token === null ? null : storeOrders.pendingOrderOfCart(cart.token);
   const data = load(req, res);
 
   if (!data.confirmed) {
     return new html({ data });
-  }
-
-  if (cart.id !== null && waiting?.token === data.token) {
-    storeCart.markOrdered(cart.id);
   }
 
   redirect(`/order/${data.token}`);
@@ -265,6 +257,26 @@ export function cartToken(req: Request): string | null {
 export function cartLinesOfToken(token: string | null): OrderLineInput[] {
   return orderLinesOf(storeCart.readCart(token));
 }
+```
+
+The app's `onPaid` hook marks the cart of a paid order ordered, so the
+shopper's next add starts a new cart. `order.cartToken` is the token of the
+cart the order was placed from, or null for an order placed from no cart.
+The hook runs inside the payment's transaction, so the order is paid and
+its cart is marked together, with the test payment and with a vendor's.
+
+```ts setup/packages.ts
+  onPaid: (order: HookOrder): void => {
+    if (order.cartToken === null) {
+      return;
+    }
+
+    const cart = storeCart.readCart(order.cartToken, order.userId);
+
+    if (cart.id !== null) {
+      storeCart.markOrdered(cart.id);
+    }
+  },
 ```
 
 **`@elements/store-inventory`.** Its README has the `onPlaced`, `onPaid`
@@ -367,11 +379,15 @@ two email hooks are called after the transaction commits.
 | `startPayment` | `(order: Order, urls: PaymentUrls) => { url: string } \| Promise<{ url: string }>` | By `beginPayment`. It returns the payment page's address, and has the vendor add its id of the payment to `urls.successUrl` as `&reference=`. |
 | `confirmPayment` | `(vendorId: string, order: Order) => ConfirmedPayment \| Promise<ConfirmedPayment>` | By `confirmReturn`, with the order the shopper returned for. `confirmReturn` records the payment only when the answer's `orderId`, `currency` and `amountCents` are that order's. |
 | `refundPayment` | `(order: Order, amountCents: number) => RefundResult \| Promise<RefundResult>` | By `refund`, before the refund is written. With no hook the refund is only recorded. |
-| `onPlaced` | `(order: Order, context: { cartToken: string \| null }) => unknown` | Inside `placeOrder`'s transaction. A throw refuses the order. |
-| `onPaid` | `(order: Order) => unknown` | Inside `recordPayment`'s transaction. |
-| `onFulfilled` | `(fulfillment: Fulfillment, order: Order) => unknown` | Inside `fulfill`'s transaction. |
-| `onRefunded` | `(refund: Refund, order: Order) => unknown` | Inside `refund`'s transaction. `refund.restocked` says whether `refund.lines` go back into stock. |
-| `onCanceled` | `(order: Order) => unknown` | Inside `cancelOrder`'s transaction. |
+| `onPlaced` | `(order: HookOrder, context: { cartToken: string \| null }) => unknown` | Inside `placeOrder`'s transaction. A throw refuses the order. |
+| `onPaid` | `(order: HookOrder) => unknown` | Inside `recordPayment`'s transaction, for the test payment and a vendor's. An app with a cart marks the cart of `order.cartToken` ordered here. |
+| `onFulfilled` | `(fulfillment: Fulfillment, order: HookOrder) => unknown` | Inside `fulfill`'s transaction. |
+| `onRefunded` | `(refund: Refund, order: HookOrder) => unknown` | Inside `refund`'s transaction. `refund.restocked` says whether `refund.lines` go back into stock. |
+| `onCanceled` | `(order: HookOrder) => unknown` | Inside `cancelOrder`'s transaction. |
+
+A `HookOrder` is an `Order` with `cartToken`, the token of the cart the
+order was placed from, or null. Only these five hooks are given it. No
+function returns it, and no list and no page carries it.
 | `onConfirmationEmail` | `(data: OrderConfirmationData) => unknown` | After `recordPayment` commits a payment. A throw leaves the order paid and becomes a note on the order's timeline. |
 | `onShippedEmail` | `(data: OrderShippedData) => unknown` | After `fulfill` commits a shipment. A throw leaves the shipment recorded and becomes a note on the order's timeline. |
 

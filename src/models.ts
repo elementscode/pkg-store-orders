@@ -180,8 +180,9 @@ export interface OrderLineInput {
  * at is when the order was placed, for a seed that writes history.
  * cartToken is the token of the cart the order is placed from. It is
  * stored on the order, so the checkout of that cart finds the order while
- * it waits for its payment, and it is given to the onPlaced hook, so the app
- * can mark the shopper's cart as ordered.
+ * it waits for its payment, and each `on` hook is given it as
+ * `order.cartToken`, so the app's onPaid hook can mark the shopper's cart as
+ * ordered.
  */
 export interface PlaceOrderInput {
   userId: string | null;
@@ -335,6 +336,16 @@ export function merchantOrderOf(order: Order): MerchantOrder {
   const { token, ...rest } = order;
 
   return rest;
+}
+
+/**
+ * An order as the `on` hooks are given it: with cartToken, the token of the
+ * cart it was placed from, or null for an order placed from no cart. The
+ * app's onPaid hook finds the shopper's cart with it and marks it ordered.
+ * Only a hook is given it: no function returns it and no page carries it.
+ */
+export interface HookOrder extends Order {
+  cartToken: string | null;
 }
 
 /** A line of an order as its customer sees it. */

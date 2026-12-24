@@ -25,6 +25,7 @@ import {
   ConfirmedPayment,
   Fulfillment,
   FulfillInput,
+  HookOrder,
   LineQuantity,
   MOST_ADDRESS_FIELD,
   MOST_EMAIL,
@@ -338,7 +339,8 @@ export function placeOrder(input: PlaceOrderInput): Order {
 
     const order = findOrder(orderId);
 
-    reportPlaced(order, { cartToken: input.cartToken ?? null });
+    // The hook's order has the token as it is stored.
+    reportPlaced(forHook(order, textOrNull(input.cartToken)), { cartToken: input.cartToken ?? null });
 
     return order;
   });
@@ -457,6 +459,23 @@ function lockOrder(orderId: string): LockedOrder {
   `.firstOrThrow("No order has that id.");
 }
 
+/* An order as a hook is given it: a copy with the token of its cart. The
+   order a function returns goes on to pages and browsers, so the token is
+   never put on that one. */
+function forHook(order: Order, cartToken: string | null): HookOrder {
+  return { ...order, cartToken };
+}
+
+/* The token of the cart an order was placed from, or null, for a function
+   that reports to a hook and has not locked the order's row. */
+function cartTokenOf(orderId: string): string | null {
+  return db.query<{ cartToken: string | null }>`
+    select cartToken
+    from storeOrders.orders
+    where id = ${orderId}
+  `.firstOrThrow("No order has that id.").cartToken;
+}
+
 /* Writes an email the app's hook sent on the order's timeline. */
 function noteEmailSent(order: Order, what: string, at: Date): void {
   addEvent(order.id, OrderEventKind.EmailSent, at, null, `${what} sent to ${order.email}`);
@@ -563,7 +582,7 @@ export function recordPayment(
 
     const order = findOrder(orderId);
 
-    reportPaid(order);
+    reportPaid(forHook(order, locked.cartToken));
 
     return { order, recorded: true };
   });
@@ -726,7 +745,7 @@ export function cancelOrder(orderId: string, at?: Date): Order {
 
     const order = findOrder(orderId);
 
-    reportCanceled(order);
+    reportCanceled(forHook(order, locked.cartToken));
 
     return order;
   });
@@ -848,7 +867,7 @@ export function fulfill(orderId: string, input: FulfillInput): Fulfillment {
     const after = findOrder(orderId);
     const fulfillment = after.fulfillments.find((each) => each.id === created.id) as Fulfillment;
 
-    reportFulfilled(fulfillment, after);
+    reportFulfilled(fulfillment, forHook(after, cartTokenOf(orderId)));
 
     return { order: after, fulfillment };
   });
@@ -947,8 +966,7 @@ function insertRefundLines(refundId: string, lines: LineQuantity[]): void {
  */
 export function refund(orderId: string, input: RefundInput): Refund {
   return db.tx(() => {
-    lockOrder(orderId);
-
+    const locked = lockOrder(orderId);
     const order = findOrder(orderId);
 
     if (order.paidCents === null) {
@@ -984,7 +1002,7 @@ export function refund(orderId: string, input: RefundInput): Refund {
     const after = findOrder(orderId);
     const refunded = after.refunds.find((each) => each.id === refundId) as Refund;
 
-    reportRefunded(refunded, after);
+    reportRefunded(refunded, forHook(after, locked.cartToken));
 
     return refunded;
   });

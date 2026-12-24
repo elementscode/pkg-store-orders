@@ -10,7 +10,7 @@ import {
 } from "@elements/app";
 import { configure, StoreOrdersHooks } from "./configure";
 import { Order, OrderEventKind, PaymentMode, PaymentStatus } from "./models";
-import { findOrder, listOrders } from "./orders";
+import { findOrder, listOrders, pendingOrderOfCart } from "./orders";
 import checkoutReturnLoad from "./pages/checkout-return";
 import testPaymentLoad from "./pages/test-payment";
 import { TestPayment } from "./pages/test-payment/template";
@@ -202,6 +202,48 @@ test("test payment", () => {
     equal(paid, [order.id]);
     equal(mailed, [order.id]);
     equal(testPaymentLoad(request({ token: order.token }), RESPONSE).paid, true);
+  });
+
+  test("onPaid is given the token of the cart an order was placed from when the test payment pays it", () => {
+    const place = makePlace();
+    const email = makeEmail();
+    const cart = `cart-${crypto.randomUUID()}`;
+    const tokens: (string | null)[] = [];
+
+    store({
+      onPaid: (order) => {
+        tokens.push(order.cartToken);
+      },
+    });
+
+    const started = checkoutPlace(cart, {
+      email,
+      shipping: addressIn(place),
+      shippingRateId: place.standard.id,
+    });
+
+    equal(pendingOrderOfCart(cart)?.token, started.token);
+    equal(tokens, []);
+
+    checkoutPayTest(started.token);
+
+    // The order is paid before any page opens, so the cart has no waiting
+    // order for a page to match: the hook is where the app learns the cart.
+    equal(tokens, [cart]);
+    equal(pendingOrderOfCart(cart), null);
+
+    const page = testPaymentLoad(request({ token: started.token }), RESPONSE);
+    const back = checkoutReturnLoad(request({}, { order: started.token }), RESPONSE);
+
+    equal(back.confirmed, true);
+    equal(tokens, [cart]);
+
+    for (const sent of [page, back]) {
+      const text = JSON.stringify(sent);
+
+      assert(!text.includes(cart), "the page does not hold the cart's token");
+      assert(!text.includes('"cartToken"'), "the page has nothing named cartToken");
+    }
   });
 
   test("an app that passed payment hooks has no test payment", () => {

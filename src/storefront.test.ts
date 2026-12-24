@@ -21,7 +21,7 @@ import {
   OrderLineInput,
   PaymentStatus,
 } from "./models";
-import { findOrder, findOrderByToken, listOrders } from "./orders";
+import { customers, findOrder, findOrderByToken, listOrders, ordersOfUser, pendingOrderOfCart } from "./orders";
 import accountOrderLoad from "./pages/account-order";
 import { AccountOrder } from "./pages/account-order/template";
 import accountOrdersLoad, { ACCOUNT_ORDERS_PAGE_SIZE } from "./pages/account-orders";
@@ -50,6 +50,7 @@ import {
   placeCartOrder,
   placeOrder,
   recordPayment,
+  refund,
 } from "./services";
 import {
   LINKS,
@@ -294,9 +295,145 @@ test("storefront", () => {
       assert(text.includes(email) || text.includes(String(order.number)), "the order is in what was sent");
       assert(!text.includes(order.token), "the token is not in what was sent");
       assert(!text.includes('"token"'), "nothing named token is sent");
+      assert(!text.includes('"cartToken"'), "nothing named cartToken is sent");
     }
 
     equal(findOrder(order.id).token, order.token);
+  });
+
+  test("onPaid is given the token of the cart an order was placed from when a vendor's payment is confirmed", () => {
+    const place = makePlace();
+    const email = makeEmail();
+    const tokens: (string | null)[] = [];
+
+    shop(twoLines(), {
+      confirmPayment: (vendorId, order) => ({ ...confirmedOf(order), vendorId }),
+      onPaid: (order) => {
+        tokens.push(order.cartToken);
+      },
+    });
+
+    const started = checkoutPlace(cart, formFor(place, email));
+
+    // The order is paid when the return page opens it, so it is no longer
+    // the cart's waiting order: a route that looks for one finds none.
+    checkoutReturnLoad(request({}, { order: started.token, reference: "pay_1" }), RESPONSE);
+
+    equal(findOrderByToken(started.token).paymentStatus, PaymentStatus.Paid);
+    equal(tokens, [cart]);
+    equal(pendingOrderOfCart(cart), null);
+
+    // The vendor's webhook and the return page both report the payment, and
+    // the hook is called for the first.
+    checkoutReturnLoad(request({}, { order: started.token, reference: "pay_1" }), RESPONSE);
+
+    equal(tokens, [cart]);
+  });
+
+  test("an order placed from no cart gives onPaid a cartToken of null", () => {
+    const tokens: (string | null | undefined)[] = [];
+
+    allowAll({
+      onPaid: (order) => {
+        tokens.push(order.cartToken);
+      },
+    });
+
+    const order = makeOrder(makePlace());
+
+    recordPayment(order.id, paymentOf(order), undefined, { notify: false });
+
+    equal(tokens, [null]);
+  });
+
+  test("onPlaced, onFulfilled, onRefunded and onCanceled are given the cart's token with the order", () => {
+    const place = makePlace();
+    const seen: [string, string | null][] = [];
+
+    shop(twoLines(), {
+      onPlaced: (order) => {
+        seen.push(["placed", order.cartToken]);
+      },
+      onFulfilled: (fulfillment, order) => {
+        seen.push(["fulfilled", order.cartToken]);
+      },
+      onRefunded: (refund, order) => {
+        seen.push(["refunded", order.cartToken]);
+      },
+      onCanceled: (order) => {
+        seen.push(["canceled", order.cartToken]);
+      },
+    });
+
+    const token = cart;
+    const first = placeCartOrder({ userId: null, cartToken: token, lines: twoLines(), ...formFor(place, makeEmail()) });
+
+    cancelOrder(first.id);
+
+    const second = placeCartOrder({ userId: null, cartToken: token, lines: twoLines(), ...formFor(place, makeEmail()) });
+
+    recordPayment(second.id, paymentOf(second), undefined, { notify: false });
+    fulfill(second.id, { carrier: Carrier.Ups, notify: false });
+    refund(second.id, { reason: "", restock: false });
+
+    equal(seen, [
+      ["placed", token],
+      ["canceled", token],
+      ["placed", token],
+      ["fulfilled", token],
+      ["refunded", token],
+    ]);
+  });
+
+  test("no list, no page and no function's answer holds the cartToken a hook is given", () => {
+    const place = makePlace();
+    const userId = crypto.randomUUID();
+    const email = makeEmail();
+    const tokens: (string | null)[] = [];
+
+    shop(twoLines(), {
+      currentUserId: () => userId,
+      currentUserEmail: () => email,
+      confirmPayment: (vendorId, order) => ({ ...confirmedOf(order), vendorId }),
+      onPaid: (order) => {
+        tokens.push(order.cartToken);
+      },
+    });
+
+    const token = cart;
+    const placed = placeCartOrder({ userId, cartToken: token, lines: twoLines(), ...formFor(place, email) });
+    const returned = checkoutReturnLoad(request({}, { order: placed.token, reference: "pay_1" }), RESPONSE);
+    const number = String(placed.number);
+
+    const sent: [string, unknown][] = [
+      ["placeCartOrder", placed],
+      ["checkout-return", returned],
+      ["findOrder", findOrder(placed.id)],
+      ["findOrderByToken", findOrderByToken(placed.token)],
+      ["listOrders", listOrders({ email })],
+      ["ordersOfUser", ordersOfUser(userId)],
+      ["customers", customers({ query: email })],
+      ["orders page", ordersLoad(request({}, { q: email }), RESPONSE)],
+      ["order page", orderLoad(request({ number }), RESPONSE)],
+      ["customers page", customersLoad(request({}, { q: email }), RESPONSE)],
+      ["confirmation page", confirmationLoad(request({ token: placed.token }), RESPONSE)],
+      ["account-orders page", accountOrdersLoad(request({}), RESPONSE)],
+      ["account-order page", accountOrderLoad(request({ number }), RESPONSE)],
+      ["fulfillOrder", fulfillOrder(placed.id, { carrier: Carrier.Ups, notify: false })],
+      ["refundOrder", refundOrder(placed.id, { reason: "", restock: false })],
+    ];
+
+    // The hook was given the token, so it is stored and every answer below
+    // was read from an order that has one.
+    equal(tokens, [token]);
+
+    for (const [name, value] of sent) {
+      const text = JSON.stringify(value);
+
+      assert(text.includes(number) || text.includes(email) || text.includes(placed.token), `${name} has the order`);
+      assert(!text.includes(token), `${name} does not hold the cart's token`);
+      assert(!text.includes('"cartToken"'), `${name} has nothing named cartToken`);
+    }
   });
 
   test("the next person at a browser is shown nothing the last shopper typed", () => {
