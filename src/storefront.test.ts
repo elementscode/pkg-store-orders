@@ -385,6 +385,91 @@ test("storefront", () => {
     ]);
   });
 
+  test("a canceled order that is then paid has its stock taken once: onPlaced is called before onPaid", () => {
+    // The hooks of the inventory README: a placed order holds its units, a
+    // paid order sells the units it holds and a canceled order lets them go.
+    const seen: string[] = [];
+    let held = 0;
+    let sold = 0;
+
+    allowAll({
+      onPlaced: (order) => {
+        seen.push("placed");
+        held += order.lines.reduce((sum, line) => sum + line.quantity, 0);
+      },
+      onPaid: () => {
+        seen.push("paid");
+        sold += held;
+        held = 0;
+      },
+      onCanceled: () => {
+        seen.push("canceled");
+        held = 0;
+      },
+    });
+
+    const order = makeOrder(makePlace());
+    const units = order.lines.reduce((sum, line) => sum + line.quantity, 0);
+
+    cancelOrder(order.id);
+
+    const payment = paymentOf(order);
+    const paid = recordPayment(order.id, payment, undefined, { notify: false });
+
+    equal(paid.canceledAt, null);
+    equal(seen, ["placed", "canceled", "placed", "paid"]);
+    equal(sold, units);
+    equal(held, 0);
+
+    // The vendor's second report of the same payment takes nothing more.
+    recordPayment(order.id, payment, undefined, { notify: false });
+
+    equal(seen, ["placed", "canceled", "placed", "paid"]);
+    equal(sold, units);
+
+    // An order that was never canceled is placed once.
+    const plain = makeOrder(makePlace());
+
+    recordPayment(plain.id, paymentOf(plain), undefined, { notify: false });
+
+    equal(seen, ["placed", "canceled", "placed", "paid", "placed", "paid"]);
+  });
+
+  test("a payment for a canceled order is recorded when onPlaced refuses, and what the hook wrote is undone", () => {
+    let placed = 0;
+    let paidSeen = 0;
+
+    allowAll({
+      onPlaced: (order) => {
+        placed += 1;
+
+        if (placed > 1) {
+          db.query`
+            update storeOrders.orders
+            set shippingRateName = 'written by the hook'
+            where id = ${order.id}
+          `;
+
+          throw new Error("sold since the cancel");
+        }
+      },
+      onPaid: () => {
+        paidSeen += 1;
+      },
+    });
+
+    const order = makeOrder(makePlace());
+
+    cancelOrder(order.id);
+
+    const paid = recordPayment(order.id, paymentOf(order), undefined, { notify: false });
+
+    equal(placed, 2);
+    equal(paidSeen, 1);
+    assert(paid.paidAt !== null, "the payment is recorded");
+    equal(findOrder(order.id).shippingRateName, order.shippingRateName);
+  });
+
   test("no list, no page and no function's answer holds the cartToken a hook is given", () => {
     const place = makePlace();
     const userId = crypto.randomUUID();

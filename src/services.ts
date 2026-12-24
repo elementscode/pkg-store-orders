@@ -513,10 +513,28 @@ function sendShipped(order: Order, fulfillment: Fulfillment, at: Date): void {
   }
 }
 
+/* Calls the app's `onPlaced` hook for a canceled order whose payment
+   arrived. The money is received whatever the hook answers, so a throw from
+   the hook, such as one for stock that was sold since the cancel, undoes
+   what the hook wrote and leaves the payment recorded. */
+function reportReopened(order: HookOrder): void {
+  db.query`savepoint storeOrdersReopened`;
+
+  try {
+    reportPlaced(order, { cartToken: order.cartToken });
+    db.query`release savepoint storeOrdersReopened`;
+  } catch {
+    db.query`rollback to savepoint storeOrdersReopened`;
+    db.query`release savepoint storeOrdersReopened`;
+  }
+}
+
 /**
  * Records that an order was paid. In one transaction it writes the payment
  * on the order, adds the paid event, deletes the checkout draft of the
- * order's cart and calls the app's `onPaid` hook. It
+ * order's cart and calls the app's `onPaid` hook. A payment for a canceled
+ * order opens the order again, and the app's `onPlaced` hook is called
+ * before `onPaid`. It
  * then hands the confirmation email to the `onConfirmationEmail` hook, unless
  * `opts.notify` is false. A second call with the same vendorId changes
  * nothing and sends nothing. A payment whose amount is not the order's total
@@ -581,6 +599,13 @@ export function recordPayment(
     }
 
     const order = findOrder(orderId);
+
+    // The cancel told the app the order was over, so an app that holds
+    // stock for a placed order let it go. The order is open again, and the
+    // app is told so before it is told the order is paid.
+    if (locked.canceledAt) {
+      reportReopened(forHook(order, locked.cartToken));
+    }
 
     reportPaid(forHook(order, locked.cartToken));
 

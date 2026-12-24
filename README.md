@@ -379,7 +379,7 @@ two email hooks are called after the transaction commits.
 | `startPayment` | `(order: Order, urls: PaymentUrls) => { url: string } \| Promise<{ url: string }>` | By `beginPayment`. It returns the payment page's address, and has the vendor add its id of the payment to `urls.successUrl` as `&reference=`. |
 | `confirmPayment` | `(vendorId: string, order: Order) => ConfirmedPayment \| Promise<ConfirmedPayment>` | By `confirmReturn`, with the order the shopper returned for. `confirmReturn` records the payment only when the answer's `orderId`, `currency` and `amountCents` are that order's. |
 | `refundPayment` | `(order: Order, amountCents: number) => RefundResult \| Promise<RefundResult>` | By `refund`, before the refund is written. With no hook the refund is only recorded. |
-| `onPlaced` | `(order: HookOrder, context: { cartToken: string \| null }) => unknown` | Inside `placeOrder`'s transaction. A throw refuses the order. |
+| `onPlaced` | `(order: HookOrder, context: { cartToken: string \| null }) => unknown` | Inside `placeOrder`'s transaction. A throw refuses the order. Also inside `recordPayment`'s transaction, before `onPaid`, for a payment that opens a canceled order again, so the app holds the order's stock again. A throw there leaves the payment recorded. |
 | `onPaid` | `(order: HookOrder) => unknown` | Inside `recordPayment`'s transaction, for the test payment and a vendor's. An app with a cart marks the cart of `order.cartToken` ordered here. |
 | `onFulfilled` | `(fulfillment: Fulfillment, order: HookOrder) => unknown` | Inside `fulfill`'s transaction. |
 | `onRefunded` | `(refund: Refund, order: HookOrder) => unknown` | Inside `refund`'s transaction. `refund.restocked` says whether `refund.lines` go back into stock. |
