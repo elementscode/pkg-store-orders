@@ -375,10 +375,23 @@ export function pendingOrderOfCart(cartToken: string): Order | null {
   return found.at(0) ?? null;
 }
 
+/* The most characters of a search of orders or customers. A longer search is cut. */
+const MOST_QUERY = 200;
+
+/* The most digits of an order number a search names. A longer run of
+   digits is no order's number, and is looked for as text. */
+const MOST_DIGITS = 15;
+
+/* A search as it is read: a text, cut to MOST_QUERY characters before it is
+   read, with no space at its ends. */
+function searchOf(query: unknown): string {
+  return typeof query === "string" ? query.slice(0, MOST_QUERY).trim() : "";
+}
+
 /* The conditions of a filter, joined with "and". */
 function conditionsOf(filter: OrderFilter): Sql {
   const conditions: Sql[] = [sql`true`];
-  const query = (filter.query ?? "").trim();
+  const query = searchOf(filter.query);
 
   if (filter.payment) {
     conditions.push(sql`o.paymentStatus = ${filter.payment}`);
@@ -404,7 +417,7 @@ function conditionsOf(filter: OrderFilter): Sql {
     conditions.push(sql`o.placedAt < ${endOf(filter.toDay)}`);
   }
 
-  if (/^#?\d+$/.test(query)) {
+  if (query.length <= MOST_DIGITS && /^#?\d+$/.test(query)) {
     conditions.push(sql`o.number = ${Number(query.replace("#", ""))}`);
   } else if (query !== "") {
     const pattern = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
@@ -475,7 +488,7 @@ export function ordersOfUser(userId: string): OrderSummary[] {
  * @server
  */
 export function customers(filter: CustomerFilter = {}): CustomerList {
-  const query = (filter.query ?? "").trim();
+  const query = searchOf(filter.query);
   const pattern = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
   const limit = Math.min(Math.max(Math.trunc(filter.limit ?? 50), 1), 500);
   const offset = Math.max(Math.trunc(filter.offset ?? 0), 0);

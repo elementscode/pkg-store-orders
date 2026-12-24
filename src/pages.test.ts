@@ -12,6 +12,7 @@ import {
 import { configure } from "./configure";
 import { Carrier, StoreOrdersAction, lastPage, pageNumber } from "./models";
 import { findOrder } from "./orders";
+import customersLoad from "./pages/customers";
 import orderLoad from "./pages/order";
 import { Order } from "./pages/order/template";
 import ordersLoad from "./pages/orders";
@@ -55,6 +56,24 @@ test("merchant pages", () => {
     assert(page.includes("$76.64"), "the total is shown");
     assert(page.includes("Payment pending"), "the payment status is shown");
     assert(page.includes("Unfulfilled"), "the fulfillment status is shown");
+  });
+
+  test("a search of 200,000 characters, a long run of digits and a day the calendar does not have are read with no error", () => {
+    allowAll();
+
+    const order = makeOrder(makePlace());
+    const digits = ordersLoad(request({}, { q: "9".repeat(400) }), RESPONSE);
+    const long = ordersLoad(request({}, { q: `${"%_\\".repeat(70000)}` }), RESPONSE);
+    const days = ordersLoad(request({}, { from: "2026-02-31", to: "9999-99-99" }), RESPONSE);
+
+    equal(digits.list.total, 0);
+    equal(long.list.total, 0);
+    equal(long.filter.query.length, 210000);
+    equal(days.filter.fromDay, "");
+    equal(days.filter.toDay, "");
+    equal(customersLoad(request({}, { q: "9".repeat(200000) }), RESPONSE).list.total, 0);
+    equal(ordersLoad(request({}, { q: `#${order.number}` }), RESPONSE).list.total, 1);
+    equal(ordersLoad(request({}, { from: "2026-02-28" }), RESPONSE).filter.fromDay, "2026-02-28");
   });
 
   test("the orders page reads the filters and the page from the query string", () => {

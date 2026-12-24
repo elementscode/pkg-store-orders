@@ -47,7 +47,14 @@ function text(value: unknown): string {
 function day(value: unknown): string {
   const given = text(value);
 
-  return /^\d{4}-\d{2}-\d{2}$/.test(given) ? given : "";
+  if (given.length !== 10 || !/^\d{4}-\d{2}-\d{2}$/.test(given)) {
+    return "";
+  }
+
+  // A day the calendar has: "2026-02-31" is written like one and is none.
+  const at = new Date(`${given}T00:00:00Z`);
+
+  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === given ? given : "";
 }
 
 /** The payment status a filter names, or none. */
