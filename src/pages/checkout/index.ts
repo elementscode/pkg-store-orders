@@ -7,7 +7,7 @@ import {
   readCartToken,
   storeOrdersOptions,
 } from "../../configure";
-import { findCheckoutDraft } from "../../drafts";
+import { findCheckoutDraft, removeCheckoutDraft } from "../../drafts";
 import {
   Address,
   COUNTRIES,
@@ -149,18 +149,66 @@ function returnedOrder(token: unknown, pending: Order | null): Returned {
   }
 }
 
-/* The draft of a cart's checkout form when the form starts with it: when
-   the shopper changed a field after the cart's waiting order was placed, or
-   the cart has no waiting order. A draft the order is newer than is left
-   out, because the order holds what the shopper continued with. */
-function draftToStart(cartToken: string | null, pending: Order | null): CheckoutDraft | null {
-  const draft = cartToken === null ? null : findCheckoutDraft(cartToken);
-
-  if (draft === null || pending === null) {
-    return draft;
+/*
+ * The waiting order of the cart when the form may start with what it
+ * holds: when the shopper is signed in and the order is that user's. A
+ * cart's cookie stays in a browser after its shopper leaves, so the cookie
+ * alone shows nobody an address. A guest who comes back to a cart whose
+ * order is placed finds an empty form, and continuing with the same
+ * address goes on with the same order.
+ */
+function ownWaitingOrder(waiting: Order | null, userId: string | null): Order | null {
+  if (waiting === null || userId === null) {
+    return null;
   }
 
-  return draft.updatedAt > pending.placedAt ? draft : null;
+  return waiting.userId === userId ? waiting : null;
+}
+
+/*
+ * Whether the shopper of this request is the one who typed a draft. A
+ * signed-in user's draft is that user's alone. A guest's draft, which has
+ * no user, is shown to a guest only, and only while the cart has no order
+ * waiting: once the order is placed, nothing typed for the cart is shown
+ * back to whoever holds its cookie.
+ */
+function typedBy(draft: CheckoutDraft, userId: string | null, waiting: Order | null): boolean {
+  if (userId !== null) {
+    return draft.userId === userId;
+  }
+
+  return draft.userId === null && waiting === null;
+}
+
+/* The draft of a cart's checkout form when the form starts with it: the
+   cart has lines, the draft is this shopper's, and the shopper changed a
+   field after the cart's waiting order was placed or the cart has none. A
+   draft the order is newer than is left out, because the order holds what
+   the shopper continued with. An empty cart's draft is deleted: the
+   checkout it was typed for is over. */
+function draftToStart(
+  cartToken: string | null,
+  userId: string | null,
+  waiting: Order | null,
+  lines: OrderLineInput[],
+): CheckoutDraft | null {
+  const draft = cartToken === null ? null : findCheckoutDraft(cartToken);
+
+  if (draft === null || cartToken === null) {
+    return null;
+  }
+
+  if (lines.length === 0) {
+    removeCheckoutDraft(cartToken);
+
+    return null;
+  }
+
+  if (!typedBy(draft, userId, waiting)) {
+    return null;
+  }
+
+  return waiting === null || draft.updatedAt > waiting.placedAt ? draft : null;
 }
 
 /* The shipping address the form starts with: the draft's as far as it was
@@ -205,12 +253,16 @@ function firstQuote(
  * `cartLines` hook, the countries the store ships to, and a first quote.
  * What a shopper entered is kept twice. The cart's draft holds the form as
  * the shopper left it, saved as they move between fields, before any order
- * is placed. The order the checkout placed holds what they continued with:
- * while the cart has an order waiting for its payment, the form starts with
- * that order's email, address and shipping rate, whether the shopper came
- * back by the payment page's cancel link, by the Back button or by opening
- * the page again. The form starts with the newer of the two. With neither,
- * a signed-in shopper's form starts with the address of their latest order.
+ * is placed, and is deleted when the order is placed. The order the
+ * checkout placed holds what they continued with. A signed-in shopper is
+ * shown their own draft and their own waiting order: while the cart has
+ * their order waiting for its payment, the form starts with that order's
+ * email, address and shipping rate, whether they came back by the payment
+ * page's cancel link, by the Back button or by opening the page again, and
+ * with a draft they typed since. With neither, their form starts with the
+ * address of their latest order. A guest is shown the draft a guest typed
+ * for the cart, until the cart's order is placed: after that the form
+ * starts empty, because the cart's cookie alone shows nobody an address.
  * A signed-in shopper's email is the account's, whatever the draft holds. It
  * reads `canceled` from the query string,
  * the token of an order whose payment page the shopper left, and says that
@@ -227,11 +279,14 @@ export default function load(req: Request, res: Response): CheckoutData {
   const options = storeOrdersOptions();
   const lines = readCartLines(req);
   const cartToken = readCartToken(req);
-  const pending = cartToken === null ? null : pendingOrderOfCart(cartToken);
-  const returned = returnedOrder(req.query.canceled, pending);
+  const waiting = cartToken === null ? null : pendingOrderOfCart(cartToken);
+  const returned = returnedOrder(req.query.canceled, waiting);
+
+  // The shopper is the signed-in user of the session, from the app's hook.
   const userId = currentUserId();
   const accountEmail = userId === null ? null : currentUserEmail();
-  const draft = draftToStart(cartToken, pending);
+  const pending = ownWaitingOrder(waiting, userId);
+  const draft = draftToStart(cartToken, userId, waiting, lines);
   const address = firstAddress(draft, pending, userId);
   const typedEmail = draft ? draft.email : pending?.email;
   const countries = shippedCountries();

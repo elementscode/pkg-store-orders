@@ -5,7 +5,7 @@ import {
   currentUserId,
   readCartLinesOfToken,
 } from "./configure";
-import { saveCheckoutDraft } from "./drafts";
+import { removeCheckoutDraft, saveCheckoutDraft } from "./drafts";
 import {
   Address,
   CheckoutFields,
@@ -25,7 +25,7 @@ import {
   TaxRateInput,
   merchantOrderOf,
 } from "./models";
-import { findOrder, findOrderByToken } from "./orders";
+import { findOrder, findOrderByToken, pendingOrderOfCart } from "./orders";
 import {
   listShippingRates,
   listTaxRates,
@@ -224,7 +224,16 @@ export function checkoutSaveDraft(cartToken: string | null, form: CheckoutFields
     return;
   }
 
-  saveCheckoutDraft(token, form);
+  // The draft is the signed-in user's, from the app's hook, or a guest's.
+  const userId = currentUserId();
+
+  // A guest's cart whose order is placed keeps no draft: what the guest
+  // typed is on the order, and the checkout shows no address back for it.
+  if (userId === null && pendingOrderOfCart(token) !== null) {
+    return;
+  }
+
+  saveCheckoutDraft(token, form, userId);
 }
 
 /* What a hook's out-of-stock error carries, whatever package threw it. */
@@ -319,6 +328,11 @@ export function checkoutPlace(cartToken: string | null, form: CheckoutForm): Pay
     }
 
     throw new ValidationError(message);
+  }
+
+  // The order holds what the shopper typed, so the cart's draft is deleted.
+  if (token !== null) {
+    removeCheckoutDraft(token);
   }
 
   try {

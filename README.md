@@ -300,7 +300,7 @@ Server functions of `@elements/store-orders`.
 | `orderFacts(fromDay, toDay): OrderFact[]`, `lineFacts(fromDay, toDay): LineFact[]` | A row for each order placed or paid, and for each line of an order paid, in the days given, on the app server's clock. `firstPaidOn` is the day of the first paid order of the order's email, which can be before the days given. | the caller authorizes |
 | `saveShippingRate(input: ShippingRateInput): ShippingRate`, `listShippingRates()`, `removeShippingRate(id)` | Adds or changes a shipping rate, lists every rate, removes one. | the caller authorizes |
 | `saveTaxRate(input: TaxRateInput): TaxRate`, `listTaxRates()`, `removeTaxRate(id)` | Adds or changes a tax rate, lists every rate, removes one. | the caller authorizes |
-| `saveCheckoutDraft(cartToken, fields)`, `findCheckoutDraft(cartToken)`, `removeCheckoutDraft(cartToken)` | The checkout form of a cart as its shopper left it. | the caller authorizes |
+| `saveCheckoutDraft(cartToken, fields, userId?)`, `findCheckoutDraft(cartToken)`, `removeCheckoutDraft(cartToken)` | The checkout form of a cart as its shopper left it, with the id of the signed-in user who typed it, or null for a guest. | the caller authorizes |
 | `orderConfirmationData(order): OrderConfirmationData`, `orderShippedData(order, fulfillment): OrderShippedData` | The data of each email. | reads no stored data |
 
 An order's tax is the rate of its country plus the rate of its region, each
@@ -380,9 +380,14 @@ queries `q`, `payment`, `fulfillment`, `from`, `to` and `page`.
 
 The checkout saves the form as the cart's draft each time a field changes,
 for a cart that has lines, and keeps no field longer than its maximum.
-"Continue to payment" places the order with the cart's token. While that
-order waits for its payment, the checkout starts its form from the order,
-and continuing again goes on with the same order. A waiting order is
+"Continue to payment" places the order with the cart's token and deletes
+the draft. A draft is the signed-in user's who typed it, or a guest's. The
+checkout shows a signed-in shopper their own draft and, while their order
+waits for its payment, starts its form from that order. It shows a guest
+the draft a guest typed for the cart until the cart's order is placed, and
+after that starts empty, so the cart's cookie alone shows nobody an
+address. Continuing again with the same address goes on with the same
+order. A waiting order is
 canceled when the shopper continues with a changed address, rate or cart,
 and when its payment cannot be started. Opening `checkout` with
 `?canceled=<token>` changes no order: the page says the payment was not
@@ -503,7 +508,7 @@ table has `id` (a UUID), `createdAt` and `updatedAt`.
 | `events` | `orderId`, `kind`, `occurredAt`, `userId`, `note`: the order's timeline |
 | `shippingRates` | `name`, `countries` (`text[]`, empty for every country), `minOrderCents`, `maxOrderCents` (null for no limit), `priceCents`, `position`, `active` |
 | `taxRates` | `country`, `region` (null for every region of the country), `name`, `rateBasisPoints`, `appliesToShipping`; unique `(country, region)` |
-| `checkoutDrafts` | `cartToken` (unique), `email`, `name`, `line1`, `line2`, `city`, `region`, `postalCode`, `country`, `shippingRateId`. Deleted when the cart's order is paid. |
+| `checkoutDrafts` | `cartToken` (unique), `userId` (null for a guest), `email`, `name`, `line1`, `line2`, `city`, `region`, `postalCode`, `country`, `shippingRateId`. Deleted when the cart's order is placed, when it is paid and when the cart is empty. |
 
 The view `orderTotals` has one row for each order with `customerName`,
 `units`, `subtotalCents`, `taxCents`, `totalCents`, `refundedCents`,

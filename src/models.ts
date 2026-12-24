@@ -217,6 +217,8 @@ export interface CheckoutFields {
  * when the shopper last changed a field.
  */
 export interface CheckoutDraft extends CheckoutFields {
+  /** The id of the signed-in user who typed the draft, or null for a guest. */
+  userId: string | null;
   updatedAt: Date;
 }
 

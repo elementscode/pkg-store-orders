@@ -298,13 +298,128 @@ test("storefront", () => {
     equal(findOrder(order.id).token, order.token);
   });
 
-  test("a guest who leaves the payment page finds the checkout as they filled it", () => {
+  test("the next person at a browser is shown nothing the last shopper typed", () => {
     const place = makePlace();
     const email = makeEmail();
+    const lines = twoLines();
+    const ada = crypto.randomUUID();
+    const ben = crypto.randomUUID();
+    let user: string | null = null;
+
+    // One cart, whose cookie stays in the browser, and whoever is signed in.
+    shop(lines);
+
+    const token = cart;
+
+    const as = (userId: string | null) => {
+      user = userId;
+      session.logout();
+
+      if (userId !== null) {
+        session.login(userId);
+      }
+
+      configure({ storeName: "Kiln" }, {
+        authorize: () => true,
+        paymentUrls: returnUrls,
+        cartLines: () => lines,
+        cartLinesOfToken: () => lines,
+        cartToken: () => token,
+        currentUserId: () => user,
+        currentUserEmail: () => (user === ada ? email : user === null ? null : "ben@test.dev"),
+        startPayment: (order) => ({ url: `https://pay.test/${order.token}` }),
+      });
+    };
+
+    /* Whether anything the shopper typed is in what the page is sent. */
+    const shows = () => {
+      const sent = JSON.stringify(checkoutLoad(request({}), RESPONSE).form);
+
+      return sent.includes("Kiln Lane") || sent.includes("Unit 4") || sent.includes("97201");
+    };
+
+    // A signed-in shopper's draft is shown to her, to no guest and to no other user.
+    as(ada);
+    checkoutSaveDraft(token, fieldsFor(place, email));
+    equal(shows(), true);
+
+    as(null);
+    equal(shows(), false);
+    equal(checkoutLoad(request({}), RESPONSE).form.email, "");
+
+    as(ben);
+    equal(shows(), false);
+
+    // Her waiting order is shown to her, to no guest and to no other user.
+    as(ada);
+    checkoutPlace(token, formFor(place, email));
+    equal(findCheckoutDraft(token), null);
+    equal(shows(), true);
+
+    as(null);
+    equal(shows(), false);
+
+    as(ben);
+    equal(shows(), false);
+
+    // A guest's draft is shown to a guest until the cart's order is placed.
+    shop(lines);
+
+    const guestCart = cart;
+    const guest = makeEmail();
+
+    checkoutSaveDraft(guestCart, fieldsFor(place, guest));
+
+    const typed = checkoutLoad(request({}), RESPONSE).form;
+
+    checkoutPlace(guestCart, formFor(place, guest));
+
+    const order = findOrder(listOrders({ email: guest }).orders[0].id);
+    const after = checkoutLoad(request({}), RESPONSE);
+    const byLink = checkoutLoad(request({}, { canceled: order.token }), RESPONSE);
+
+    equal(typed.line1, "12 Kiln Lane");
+    equal(findCheckoutDraft(guestCart), null);
+    equal(after.form.email, "");
+    equal([after.form.name, after.form.line1, after.form.city, after.form.postalCode], ["", "", "", ""]);
+    equal([byLink.form.email, byLink.form.line1], ["", ""]);
+    assert(!new Checkout({ data: byLink, links: LINKS }).toHtml().includes("Kiln Lane"), "the page has no address");
+
+    // While the order waits, nothing a guest types for the cart is kept.
+    checkoutSaveDraft(guestCart, fieldsFor(place, guest));
+
+    equal(findCheckoutDraft(guestCart), null);
+    assert(findOrder(order.id).canceledAt === null, "the order still waits for its payment");
+
+    // A guest's draft is not shown to a user who signs in at that browser.
+    shop(lines);
+    checkoutSaveDraft(cart, fieldsFor(place, guest));
+
+    const left = cart;
+
+    shop(lines, { currentUserId: () => ben, cartToken: () => left });
+
+    equal(checkoutLoad(request({}), RESPONSE).form.line1, "");
+
+    // An emptied cart's draft is deleted.
+    shop(lines);
+    checkoutSaveDraft(cart, fieldsFor(place, guest));
+    lines.length = 0;
+    checkoutLoad(request({}), RESPONSE);
+
+    equal(findCheckoutDraft(cart), null);
+  });
+
+  test("a signed-in shopper who leaves the payment page finds the checkout as they filled it", () => {
+    const place = makePlace();
+    const email = makeEmail();
+    const userId = crypto.randomUUID();
     const held: string[] = [];
     const released: string[] = [];
 
     shop(twoLines(), {
+      currentUserId: () => userId,
+      currentUserEmail: () => email,
       onPlaced: (order) => {
         held.push(order.id);
       },
@@ -317,6 +432,8 @@ test("storefront", () => {
 
     checkoutPlace(cart, { ...formFor(place, email), shippingRateId: place.express.id });
 
+    equal(fresh.form.email, email);
+
     const order = findOrder(listOrders({ email }).orders[0].id);
 
     // By the payment page's cancel link, by the Back button and by opening
@@ -325,7 +442,6 @@ test("storefront", () => {
     const byBack = checkoutLoad(request({}), RESPONSE);
     const page = new Checkout({ data: byLink, links: LINKS }).toHtml();
 
-    equal(fresh.form.email, "");
     equal(fresh.form.name, "");
     assert(byLink.notice.includes("not completed"), `got ${byLink.notice}`);
     assert(byLink.notice.includes("not been charged"), `got ${byLink.notice}`);
@@ -392,8 +508,11 @@ test("storefront", () => {
     const place = makePlace();
     const email = makeEmail();
     const holds = new Set<string>();
+    const userId = crypto.randomUUID();
 
     shop(twoLines(), {
+      currentUserId: () => userId,
+      currentUserEmail: () => email,
       onPlaced: (order) => {
         holds.add(order.id);
       },
@@ -548,9 +667,11 @@ test("storefront", () => {
     const place = makePlace();
     const email = makeEmail();
     const minute = 60 * 1000;
+    const userId = crypto.randomUUID();
+    const account = { currentUserId: () => userId, currentUserEmail: () => email };
 
     const order = {
-      userId: null,
+      userId,
       email,
       shipping: addressIn(place),
       shippingRateId: place.standard.id,
@@ -558,14 +679,14 @@ test("storefront", () => {
     };
 
     // The shopper came back from the payment page and typed a new address.
-    shop(order.lines);
+    shop(order.lines, account);
     placeCartOrder({ ...order, cartToken: cart, at: new Date(Date.now() - minute) });
     checkoutSaveDraft(cart, { ...fieldsFor(place, email), line1: "9 Wheel Street" });
 
     const newer = checkoutLoad(request({}), RESPONSE);
 
     // A draft that was saved before the order was placed.
-    shop(order.lines);
+    shop(order.lines, account);
     checkoutSaveDraft(cart, { ...fieldsFor(place, email), line1: "9 Wheel Street" });
     placeCartOrder({ ...order, cartToken: cart, at: new Date(Date.now() + minute) });
 
@@ -578,12 +699,13 @@ test("storefront", () => {
     equal(older.form.shippingRateId, place.standard.id);
   });
 
-  test("a shopper who saved a draft, continued and came back finds every field and the rate", () => {
+  test("a signed-in shopper who saved a draft, continued and came back finds every field and the rate", () => {
     const place = makePlace();
     const email = makeEmail();
+    const userId = crypto.randomUUID();
     const fields = { ...fieldsFor(place, email), line2: "" };
 
-    shop(twoLines());
+    shop(twoLines(), { currentUserId: () => userId, currentUserEmail: () => email });
     checkoutSaveDraft(cart, fields);
     checkoutPlace(cart, { ...formFor(place, email), shippingRateId: place.express.id });
 
@@ -596,25 +718,36 @@ test("storefront", () => {
     assert(findOrder(order.id).canceledAt === null, "the order still waits for its payment");
   });
 
-  test("paying the cart's order deletes its draft", () => {
+  test("placing the cart's order deletes its draft, and so does paying it", () => {
     const place = makePlace();
     const email = makeEmail();
+    const userId = crypto.randomUUID();
 
-    shop(twoLines());
+    shop(twoLines(), { currentUserId: () => userId });
     checkoutSaveDraft(cart, fieldsFor(place, email));
+
+    const typed = findCheckoutDraft(cart);
+
     checkoutPlace(cart, formFor(place, email));
 
+    const placed = findCheckoutDraft(cart);
     const order = findOrder(listOrders({ email }).orders[0].id);
-    const before = findCheckoutDraft(cart);
+
+    // A signed-in shopper who came back and typed again has a draft again.
+    checkoutSaveDraft(cart, fieldsFor(place, email));
+
+    const again = findCheckoutDraft(cart);
 
     recordPayment(order.id, paymentOf(findOrder(order.id)), undefined, { notify: false });
 
     const data = checkoutLoad(request({}), RESPONSE);
 
-    equal(before?.email, email);
+    equal(typed?.email, email);
+    equal(typed?.userId, userId);
+    equal(placed, null);
+    equal(again?.email, email);
     equal(findCheckoutDraft(cart), null);
-    equal(data.form.email, "");
-    equal(data.form.line1, "");
+    equal(data.form.line2, "");
   });
 
   test("a draft is saved only for a cart with lines, and a field longer than its maximum is not kept", () => {
@@ -793,7 +926,9 @@ test("storefront", () => {
     const place = makePlace();
     const email = makeEmail();
 
-    shop(twoLines(), { currentUserId: () => crypto.randomUUID(), currentUserEmail: () => email });
+    const userId = crypto.randomUUID();
+
+    shop(twoLines(), { currentUserId: () => userId, currentUserEmail: () => email });
     checkoutSaveDraft(cart, fieldsFor(place, "someone.else@test.dev"));
 
     const data = checkoutLoad(request({}), RESPONSE);

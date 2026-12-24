@@ -22,11 +22,17 @@ function rateId(value: unknown): string | null {
  * as it was typed, so half an email address is saved. A field longer than
  * its maximum is not kept: MOST_EMAIL characters for the email address and
  * MOST_ADDRESS_FIELD for each other field. An empty cartToken, and one
- * longer than MOST_CART_TOKEN characters, saves nothing.
+ * longer than MOST_CART_TOKEN characters, saves nothing. userId is the
+ * signed-in user who typed it, or null for a guest: the checkout shows the
+ * draft back to that user only, and a guest's draft to a guest only.
  *
  * @server
  */
-export function saveCheckoutDraft(cartToken: string, fields: CheckoutFields): void {
+export function saveCheckoutDraft(
+  cartToken: string,
+  fields: CheckoutFields,
+  userId: string | null = null,
+): void {
   if (typed(cartToken, MOST_CART_TOKEN) === null) {
     return;
   }
@@ -34,6 +40,7 @@ export function saveCheckoutDraft(cartToken: string, fields: CheckoutFields): vo
   db.query`
     insert into storeOrders.checkoutDrafts (
       cartToken,
+      userId,
       email,
       name,
       line1,
@@ -45,6 +52,7 @@ export function saveCheckoutDraft(cartToken: string, fields: CheckoutFields): vo
       shippingRateId
     ) values (
       ${cartToken},
+      ${userId}::uuid,
       ${typed(fields?.email, MOST_EMAIL)},
       ${typed(fields?.name)},
       ${typed(fields?.line1)},
@@ -57,6 +65,7 @@ export function saveCheckoutDraft(cartToken: string, fields: CheckoutFields): vo
     )
     on conflict (cartToken) do update
     set
+      userId = excluded.userId,
       email = excluded.email,
       name = excluded.name,
       line1 = excluded.line1,
@@ -78,6 +87,7 @@ export function saveCheckoutDraft(cartToken: string, fields: CheckoutFields): vo
 export function findCheckoutDraft(cartToken: string): CheckoutDraft | null {
   const found = db.query<CheckoutDraft>`
     select
+      userId,
       coalesce(email, '') as email,
       coalesce(name, '') as name,
       coalesce(line1, '') as line1,

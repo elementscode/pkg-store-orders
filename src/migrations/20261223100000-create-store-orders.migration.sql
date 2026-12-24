@@ -490,7 +490,7 @@ create or replace trigger taxRatesTouchUpdatedAt
 -- null while it is empty. updatedAt is when the shopper last changed a
 -- field: the checkout compares it with the placedAt of the cart's waiting
 -- order and starts with the newer of the two. The row is deleted when the
--- cart's order is paid.
+-- cart's order is placed and when it is paid.
 create table if not exists storeOrders.checkoutDrafts (
   id uuid primary key default uuidGenerateV7(),
   createdAt timestamptz not null default now(),
@@ -499,6 +499,11 @@ create table if not exists storeOrders.checkoutDrafts (
   -- The token of the app's cart, which the app's checkout passes, as on
   -- storeOrders.orders.cartToken.
   cartToken text not null check (cartToken <> ''),
+
+  -- The id of the app's user who typed the draft, such as an
+  -- identity.users.id. Null for a guest. The checkout shows a draft only to
+  -- the user who typed it, and a guest's draft only to a guest.
+  userId uuid,
   email text check (email <> ''),
   name text check (name <> ''),
   line1 text check (line1 <> ''),
@@ -515,6 +520,10 @@ create table if not exists storeOrders.checkoutDrafts (
 
   constraint checkoutDraftsCartToken unique (cartToken)
 );
+
+-- A database that has the table from before the userId column gains it.
+alter table storeOrders.checkoutDrafts
+  add column if not exists userId uuid;
 
 create or replace trigger checkoutDraftsTouchUpdatedAt
   before update on storeOrders.checkoutDrafts
