@@ -20,6 +20,7 @@ import {
   Address,
   AddressKind,
   CARRIERS,
+  COUNTRIES,
   Fulfillment,
   FulfillInput,
   LineQuantity,
@@ -61,16 +62,37 @@ function required(text: string | null | undefined, message: string): string {
   return trimmed;
 }
 
+/*
+ * The region of an address in a country. A country whose regions the
+ * package lists, such as the states of the United States, has one of them:
+ * tax is charged by region there, so an address with no region, or with a
+ * region the country does not have, is refused and cannot be taxed as if
+ * it had none. In any other country a region is whatever was written, or
+ * none.
+ */
+function regionIn(country: string, region: string | null | undefined): string | null {
+  const code = regionCode(region);
+  const listed = COUNTRIES.find((each) => each.code === country)?.regions ?? [];
+
+  if (listed.length > 0 && !listed.some((each) => each.code === code)) {
+    throw new ValidationError("An address has a state or province.");
+  }
+
+  return code;
+}
+
 /* An address as it is stored: trimmed, with capital country and region codes. */
 function cleanAddress(address: Address): Address {
+  const country = countryCode(address.country);
+
   return {
     name: required(address.name, "An address has a name."),
     line1: required(address.line1, "An address has a street address."),
     line2: textOrNull(address.line2),
     city: required(address.city, "An address has a city."),
-    region: regionCode(address.region),
+    region: regionIn(country, address.region),
     postalCode: required(address.postalCode, "An address has a postal code."),
-    country: countryCode(address.country),
+    country,
   };
 }
 

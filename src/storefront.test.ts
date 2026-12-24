@@ -25,6 +25,7 @@ import checkoutReturnLoad from "./pages/checkout-return";
 import { CheckoutReturn } from "./pages/checkout-return/template";
 import confirmationLoad from "./pages/confirmation";
 import { Confirmation } from "./pages/confirmation/template";
+import { saveShippingRate, saveTaxRate } from "./rates";
 import { checkoutPlace, checkoutQuote, checkoutSaveDraft } from "./rpc";
 import {
   fulfill,
@@ -839,6 +840,59 @@ test("storefront", () => {
     equal(before.form.line1, "");
     equal(after.form.line1, "2 Second Street");
     equal(after.form.country, place.country);
+  });
+
+  test("an address in a country with listed regions has one of them, so tax is not avoided by sending no region", () => {
+    const email = makeEmail();
+    const place = makePlace();
+    const post = saveShippingRate({ name: "Post", countries: ["AU"], priceCents: 800 });
+
+    saveTaxRate({ country: "AU", region: "TAS", name: "GST", rateBasisPoints: 1000 });
+    shop(twoLines());
+
+    const form = (region: string | null, country: string = "AU") => {
+      return {
+        email,
+        shipping: { ...addressIn(place), region, country },
+        shippingRateId: country === "AU" ? post.id : place.standard.id,
+      };
+    };
+
+    for (const region of [null, "", "   ", "ZZ", "Tasmania", "TAS; --"]) {
+      const refused = throws(() => checkoutPlace(cart, form(region)));
+
+      assert(refused instanceof ValidationError, `region ${region}: got ${refused}`);
+      equal(refused.message, "An address has a state or province.");
+    }
+
+    const direct = throws(() => {
+      placeOrder({
+        userId: null,
+        email,
+        shipping: { ...addressIn(place), region: null, country: "AU" },
+        shippingRateId: post.id,
+        lines: twoLines(),
+      });
+    });
+
+    assert(direct instanceof ValidationError, `placeOrder: got ${direct}`);
+    equal(listOrders({ email }).total, 0);
+
+    // The region as a shopper's browser sends it, in any case, is taxed.
+    checkoutPlace(cart, form(" tas "));
+
+    const taxed = findOrder(listOrders({ email }).orders[0].id);
+
+    equal(taxed.shipping.region, "TAS");
+    equal(taxed.taxLines.map((line) => line.amountCents), [640]);
+
+    // A country whose regions the package does not list takes an address
+    // with no region.
+    const other = makeEmail();
+
+    checkoutPlace(cart, { ...form(null, place.country), email: other });
+
+    equal(listOrders({ email: other }).total, 1);
   });
 
   test("the account pages refuse when nobody is signed in, and when the app names no user", () => {

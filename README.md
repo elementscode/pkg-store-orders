@@ -321,7 +321,10 @@ interface TaxRateInput { id?: string; country: string; region?: string | null; n
 ```
 
 A day is written `"2026-12-01"`. A country is two capital letters and a
-region is a state or province code.
+region is a state or province code. An address in the United States, Canada
+or Australia has one of the regions `COUNTRIES` lists for that country, so
+its region's tax rate is charged, and `placeOrder` refuses an address there
+with no region or another one.
 
 A hook is given an `Order`. Its money members are `subtotalCents`,
 `shippingCents`, `taxCents`, `totalCents`, `refundedCents`, `paidCents` and
