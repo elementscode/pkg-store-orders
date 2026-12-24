@@ -26,7 +26,9 @@ No key has to be set. Configuration lists the three optional keys.
 ### Setup
 
 ```ts setup/packages.ts
+import * as auth from "@elements/auth";
 import * as storeOrders from "@elements/store-orders";
+import { StoreOrdersAction } from "@elements/store-orders/models";
 import { cartLines, cartLinesOfToken, cartToken } from "#app/shared/checkout-cart";
 import {
   confirmPayment,
@@ -36,7 +38,34 @@ import {
 } from "#app/shared/test-payment";
 
 storeOrders.configure({}, {
-  authorize: () => true,
+  authorize: (action) => {
+    switch (action) {
+      case StoreOrdersAction.Shop:
+        return true;
+
+      case StoreOrdersAction.ReadOwn:
+        auth.requireUser();
+
+        return true;
+
+      case StoreOrdersAction.Read:
+      case StoreOrdersAction.Fulfill:
+      case StoreOrdersAction.Refund:
+        auth.requireRoles(["staff"]);
+
+        return true;
+
+      case StoreOrdersAction.ManageSettings:
+        auth.requireRoles(["owner"]);
+
+        return true;
+
+      default:
+        return false;
+    }
+  },
+  currentUserId: () => auth.currentUser()?.id ?? null,
+  currentUserEmail: () => auth.currentUser()?.email ?? null,
   cartLines,
   cartToken,
   cartLinesOfToken,
@@ -48,10 +77,12 @@ storeOrders.configure({}, {
 ```
 
 `authorize`, the three cart hooks and the payment hooks are required for a
-checkout. The two imported files are under Hooks. `() => true` allows every
-visitor. An app with sign-in keeps `StoreOrdersAction.Shop` open to
-signed-out shoppers and checks the other actions:
-`(action) => action === StoreOrdersAction.Shop || session.isLoggedIn()`.
+checkout. The two imported files are under Hooks. `Shop` is the checkout
+and an order's page by its token, which this hook opens to a shopper with
+no account. `ReadOwn` is the two account pages, which show a signed-in
+customer the orders placed under their own user id. The other actions need
+a role, and the package refuses every action but `Shop` for a person who is
+not signed in before it asks the hook.
 
 ### Routes
 
