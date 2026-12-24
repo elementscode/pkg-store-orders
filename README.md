@@ -5,9 +5,11 @@ shipments and refunds, shipping and tax rates, two order emails, and the
 merchant's and the customer's order pages. An order copies its lines,
 addresses, shipping line and tax lines when it is placed.
 
-The app passes the lines of the shopper's cart and a payment. The package
-has no payment page and charges no card. It does not need
-`@elements/store-catalog`: a line's title and price come from the cart.
+Its page: https://elements.dev/packages/@elements/store-orders
+
+The app passes the lines of the shopper's cart and a payment: the app's
+`startPayment` hook sends the shopper to the payment page of the payment
+vendor it uses. A line's title and price come from the cart.
 
 ## Integration
 
@@ -238,10 +240,10 @@ export function cartLinesOfToken(token: string | null): OrderLineInput[] {
 ```
 
 **`@elements/store-inventory`.** Its README has the `onPlaced`, `onPaid`
-and `onCanceled` functions. Without them an order holds no stock.
+and `onCanceled` functions, which hold, sell and let go of an order's stock.
 
-**Email.** The package sends no email. `onConfirmationEmail` and
-`onShippedEmail` send the two emails: see Emails. The other optional hooks
+**Email.** The app's `onConfirmationEmail` and `onShippedEmail` hooks send
+the two emails: see Emails. The other optional hooks
 are `currentUserId`, `currentUserEmail`, `onFulfilled` and `onRefunded`:
 see Hooks.
 
