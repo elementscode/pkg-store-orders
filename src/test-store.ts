@@ -141,10 +141,14 @@ export function makeEmail(): string {
   return `ada.${crypto.randomUUID().slice(0, 8)}@test.dev`;
 }
 
-/** Places an order of the two lines with standard shipping: $64 + $8 + $4.64 tax = $76.64. */
-export function makeOrder(place: Place, email: string = makeEmail(), at?: Date): Order {
+/**
+ * Places an order of the two lines with standard shipping: $64 + $8 + $4.64
+ * tax = $76.64. It is a guest's order unless `userId` names the user who
+ * placed it.
+ */
+export function makeOrder(place: Place, email: string = makeEmail(), at?: Date, userId: string | null = null): Order {
   return placeOrder({
-    userId: null,
+    userId,
     email,
     shipping: addressIn(place),
     shippingRateId: place.standard.id,

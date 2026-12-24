@@ -842,19 +842,3 @@ export function refund(orderId: string, input: RefundInput): Refund {
     return refunded;
   });
 }
-
-/**
- * Gives the guest orders of an email address to a user, so a guest who
- * makes an account sees past orders. Returns how many orders changed.
- *
- * @server
- */
-export function linkOrdersToUser(email: string, userId: string): number {
-  return db.query`
-    update storeOrders.orders
-    set userId = ${userId}
-    where lower(email) = lower(${email.trim()})
-      and userId is null
-    returning id
-  `.length;
-}

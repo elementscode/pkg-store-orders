@@ -27,7 +27,6 @@ import { Confirmation } from "./pages/confirmation/template";
 import { checkoutPlace, checkoutQuote, checkoutSaveDraft } from "./rpc";
 import {
   fulfill,
-  linkOrdersToUser,
   placeCartOrder,
   placeOrder,
   recordPayment,
@@ -188,8 +187,7 @@ test("storefront", () => {
     const email = makeEmail();
 
     shop(twoLines(), { currentUserId: () => userId, currentUserEmail: async () => email });
-    makeOrder(place, email);
-    linkOrdersToUser(email, userId);
+    makeOrder(place, email, undefined, userId);
 
     const data = checkoutLoad(request({}), RESPONSE);
 
@@ -397,8 +395,7 @@ test("storefront", () => {
     const email = makeEmail();
 
     shop(twoLines(), { currentUserId: () => userId, currentUserEmail: () => email });
-    makeOrder(place, email);
-    linkOrdersToUser(email, userId);
+    makeOrder(place, email, undefined, userId);
 
     const moved = { ...addressIn(place), name: "Ada Moss", line1: "9 Wheel Street", city: "Salem" };
 

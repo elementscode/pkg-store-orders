@@ -17,7 +17,6 @@ import {
   cancelOrder,
   confirmReturn,
   fulfill,
-  linkOrdersToUser,
   placeOrder,
   recordPayment,
   refund,
@@ -625,17 +624,5 @@ test("store orders", () => {
       equal(after.fulfillments[0].lines.length, 1);
       equal(after.fulfillmentStatus, FulfillmentStatus.Fulfilled);
     });
-  });
-
-  test("linkOrdersToUser gives a guest's orders to the account with the same email", () => {
-    allowAll();
-
-    const email = makeEmail();
-    const userId = crypto.randomUUID();
-    const order = makeOrder(makePlace(), email);
-
-    equal(linkOrdersToUser(email.toUpperCase(), userId), 1);
-    equal(linkOrdersToUser(email, userId), 0);
-    equal(findOrder(order.id).userId, userId);
   });
 });

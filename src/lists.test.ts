@@ -7,7 +7,7 @@ import {
   chosenRateId,
   listQuery,
 } from "./models";
-import { customers, lineFacts, listOrders, orderFacts, ordersOfUser } from "./orders";
+import { customers, findOrder, lineFacts, listOrders, orderFacts, ordersOfUser } from "./orders";
 import {
   listShippingRates,
   listTaxRates,
@@ -17,7 +17,7 @@ import {
   saveShippingRate,
   saveTaxRate,
 } from "./rates";
-import { fulfill, linkOrdersToUser, recordPayment, refund } from "./services";
+import { fulfill, recordPayment, refund } from "./services";
 import { allowAll, makeEmail, makeOrder, makePlace, paymentOf } from "./test-store";
 
 test("lists", () => {
@@ -71,19 +71,20 @@ test("lists", () => {
     equal(listOrders({ query: email.slice(0, 12) }).total, 3);
   });
 
-  test("ordersOfUser has a user's orders, with a guest's once they are linked", () => {
+  test("ordersOfUser has the orders a user placed, and no guest's order with the same email", () => {
     allowAll();
 
     const place = makePlace();
     const email = makeEmail();
     const userId = crypto.randomUUID();
-    const order = makeOrder(place, email);
+    const guest = makeOrder(place, email);
 
     equal(ordersOfUser(userId), []);
 
-    linkOrdersToUser(email, userId);
+    const own = makeOrder(place, email, undefined, userId);
 
-    equal(ordersOfUser(userId).map((each) => each.id), [order.id]);
+    equal(ordersOfUser(userId).map((each) => each.id), [own.id]);
+    equal(findOrder(guest.id).userId, null);
   });
 
   test("a customer is the orders of one email: how many, and what the paid ones came to less refunds", () => {

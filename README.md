@@ -268,7 +268,6 @@ Server functions of `@elements/store-orders`.
 | `ordersOfUser(userId: string): OrderSummary[]` | Every order of a user, newest first. | the caller authorizes |
 | `customers(filter?: CustomerFilter): CustomerList` | One row for each email address, as `{ customers, total }`. The filter has `query`, `limit` and `offset`. | the caller authorizes |
 | `orderFacts(fromDay, toDay): OrderFact[]`, `lineFacts(fromDay, toDay): LineFact[]` | A row for each order placed or paid, and for each line of an order paid, in the days given, on the app server's clock. `firstPaidOn` is the day of the first paid order of the order's email, which can be before the days given. | the caller authorizes |
-| `linkOrdersToUser(email: string, userId: string): number` | Gives the guest orders of an email address to a user. The app calls it after a shopper signs up. | the caller authorizes |
 | `saveShippingRate(input: ShippingRateInput): ShippingRate`, `listShippingRates()`, `removeShippingRate(id)` | Adds or changes a shipping rate, lists every rate, removes one. | the caller authorizes |
 | `saveTaxRate(input: TaxRateInput): TaxRate`, `listTaxRates()`, `removeTaxRate(id)` | Adds or changes a tax rate, lists every rate, removes one. | the caller authorizes |
 | `saveCheckoutDraft(cartToken, fields)`, `findCheckoutDraft(cartToken)`, `removeCheckoutDraft(cartToken)` | The checkout form of a cart as its shopper left it. | the caller authorizes |
