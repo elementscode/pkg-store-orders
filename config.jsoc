@@ -1,6 +1,6 @@
 {
   name: "@elements/store-orders",
-  description: "Checkout and orders for an online store, or shop: payment through the app's payment hooks, shipments, refunds, shipping and tax rates, and the merchant's and the shopper's order pages.",
+  description: "Checkout and orders for an online store. It records payments, shipments and refunds, applies shipping and tax rates, and has order pages for merchant and shopper.",
   keywords: ["e-commerce", "ecommerce", "fulfillment", "purchases", "delivery", "order confirmation", "place an order"],
   version: "0.1.0",
 
