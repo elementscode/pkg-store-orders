@@ -19,7 +19,7 @@ export interface CheckoutReturnLinks {
 export interface CheckoutReturnData {
   title: string;
 
-  /** Whether the payment was recorded, or had already been. */
+  /** Whether the order is paid: the payment was recorded now, or had already been. */
   confirmed: boolean;
 
   /** Why the payment could not be confirmed. Empty when it was. */
@@ -72,23 +72,28 @@ export default function load(req: Request, res: Response): CheckoutReturnData {
     throw new NotFoundError("No order has that link.");
   }
 
+  // The order is confirmed only when it is paid: the payment was recorded
+  // now, or had been. An address with no reference, a reference the vendor
+  // does not know and a payment that is not the order's all leave it false.
   const data: CheckoutReturnData = {
     title: "Confirming Your Payment",
-    confirmed: true,
-    message: "",
+    confirmed: false,
+    message: "We could not confirm your payment.",
     token,
     supportEmail: options.supportEmail,
   };
 
   try {
-    confirmReturn(token, referenceOf(req.query));
+    const order = confirmReturn(token, referenceOf(req.query));
+
+    if (order.paidAt !== null) {
+      data.confirmed = true;
+      data.message = "";
+    }
   } catch (error) {
     if (error instanceof NotFoundError) {
       throw error;
     }
-
-    data.confirmed = false;
-    data.message = "We could not confirm your payment.";
   }
 
   return data;

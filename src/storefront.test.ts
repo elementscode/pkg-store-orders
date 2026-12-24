@@ -773,6 +773,13 @@ test("storefront", () => {
     equal(failed.confirmed, false);
     equal(failed.message, "We could not confirm your payment.");
     equal(failed.token, order.token);
+
+    // With no reference nothing was asked and nothing is paid, so nothing
+    // is confirmed and the app's route does not go on to the order.
+    const bare = checkoutReturnLoad(request({}, { order: order.token }), RESPONSE);
+
+    equal(bare.confirmed, false);
+    equal(bare.message, "We could not confirm your payment.");
     assert(page.includes("We could not confirm your payment."), "the page says so");
     assert(page.includes(`href='/t-thanks/${order.token}'`), "the page links to the order");
     equal(strayAddresses(page), []);
