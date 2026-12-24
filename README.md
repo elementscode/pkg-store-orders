@@ -249,7 +249,7 @@ export function refundPayment(order: Order, amountCents: number): RefundResult {
 ```
 
 The store scaffold has the same four hooks for Stripe Checkout, with a
-webhook: `apps/store/app/shared/payment.ts`.
+webhook: `app/shared/payment.ts` of the store scaffold.
 
 **`@elements/store-cart`, through `cartLines`, `cartToken` and
 `cartLinesOfToken`.** The checkout page's `load` calls `cartLines` and
@@ -330,8 +330,8 @@ holds no stock.
 sends no email. With neither hook a paid order and a shipment send nothing.
 The Hooks section has the hook, which needs no email package.
 
-The store scaffold shows this package in a full app:
-`apps/store/setup/packages.ts` and `apps/store/app/pages/checkout/form`.
+`elements scaffold show store` describes the store scaffold, which uses this
+package in `setup/packages.ts` and `app/pages/checkout/form`.
 
 ## Exports
 
