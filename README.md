@@ -327,7 +327,10 @@ A day is written `"2026-12-01"`. A country is two capital letters and a
 region is a state or province code. An address in the United States, Canada
 or Australia has one of the regions `COUNTRIES` lists for that country, so
 its region's tax rate is charged, and `placeOrder` refuses an address there
-with no region or another one. The maximum length of a name, a street line,
+with no region or another one. In any other country an address has a
+region when one of the store's tax rates names a region of that country,
+and `placeOrder` refuses an address there with none. A region no rate names
+is charged the country's own rate, when the store has one. The maximum length of a name, a street line,
 a city, a region and a postal code is 200 characters, of an email address
 254, and of a cart's token 200. `placeOrder` refuses a longer part of an
 address and stores a control character in one as a space. An order's email

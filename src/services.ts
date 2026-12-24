@@ -45,7 +45,7 @@ import {
   refundAmountOf,
 } from "./models";
 import { findOrder, findOrderByToken, pendingOrderOfCart } from "./orders";
-import { countryCode, quote, regionCode } from "./rates";
+import { countryCode, quote, regionCode, taxesByRegion } from "./rates";
 import { NoPaymentProviderError, paymentMode, testPaymentOf } from "./test-payment";
 
 /* Text a person typed, with no space at its ends, or null when it is empty. */
@@ -88,14 +88,23 @@ function required(text: string | null | undefined, message: string): string {
  * package lists, such as the states of the United States, has one of them:
  * tax is charged by region there, so an address with no region, or with a
  * region the country does not have, is refused and cannot be taxed as if
- * it had none. In any other country a region is whatever was written, or
- * none.
+ * it had none. In any other country a region is whatever was written, and
+ * it can be left out only where no tax rate of the merchant's names a
+ * region of that country.
  */
 function regionIn(country: string, region: string | null | undefined): string | null {
   const code = regionCode(addressText(region));
   const listed = COUNTRIES.find((each) => each.code === country)?.regions ?? [];
 
   if (listed.length > 0 && !listed.some((each) => each.code === code)) {
+    throw new ValidationError("An address has a state or province.");
+  }
+
+  // The merchant's own tax rates are the list for any other country: where
+  // one of them names a region of the country, an address there has a
+  // region. Any region is taken. One no rate names is charged the
+  // country's own rate, when there is one, as every address there is.
+  if (listed.length === 0 && code === null && taxesByRegion(country)) {
     throw new ValidationError("An address has a state or province.");
   }
 

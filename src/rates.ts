@@ -284,6 +284,25 @@ function shippingOptionsFor(country: string, subtotalCents: number): ShippingOpt
   `.all();
 }
 
+/**
+ * Whether the merchant charges tax by region in a country: some tax rate of
+ * the country names a region. An address there has a region, so the
+ * region's rate is not avoided by leaving the region out.
+ *
+ * @server
+ */
+export function taxesByRegion(country: string): boolean {
+  const found = db.query<{ id: string }>`
+    select id
+    from storeOrders.taxRates
+    where country = ${country}
+      and region is not null
+    limit 1
+  `.all();
+
+  return found.length > 0;
+}
+
 /* The rates charged in a country and region: the country's, then the region's. */
 function taxRatesFor(country: string, region: string | null): TaxRate[] {
   return db.query<TaxRate>`

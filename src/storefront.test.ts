@@ -45,6 +45,7 @@ import {
   refundOrder,
 } from "./rpc";
 import {
+  cancelOrder,
   fulfill,
   placeCartOrder,
   placeOrder,
@@ -1250,13 +1251,70 @@ test("storefront", () => {
     equal(taxed.shipping.region, "TAS");
     equal(taxed.taxLines.map((line) => line.amountCents), [640]);
 
-    // A country whose regions the package does not list takes an address
-    // with no region.
+    // A country whose regions the package does not list, and where no tax
+    // rate names a region, takes an address with no region.
     const other = makeEmail();
+    const plain = saveShippingRate({ name: "Plain post", countries: ["QQ"], priceCents: 800 });
 
-    checkoutPlace(cart, { ...form(null, place.country), email: other });
+    checkoutPlace(cart, {
+      email: other,
+      shipping: { ...addressIn(place), region: null, country: "QQ" },
+      shippingRateId: plain.id,
+    });
 
     equal(listOrders({ email: other }).total, 1);
+  });
+
+  test("where a tax rate of the merchant's names a region of a country, an address there has a region", () => {
+    const email = makeEmail();
+
+    // A made-up country the package lists no regions for, with one rate of
+    // 7.25% for one region and no rate for the country.
+    const place = makePlace();
+
+    shop(twoLines());
+
+    const form = (region: string | null) => {
+      return { email, shipping: { ...addressIn(place), region }, shippingRateId: place.standard.id };
+    };
+
+    const taxOf = () => {
+      const order = findOrder(listOrders({ email }).orders[0].id);
+
+      cancelOrder(order.id);
+
+      return order.taxLines.map((line) => line.amountCents);
+    };
+
+    for (const region of [null, "", "   "]) {
+      const refused = throws(() => checkoutPlace(cart, form(region)));
+
+      assert(refused instanceof ValidationError, `region ${region}: got ${refused}`);
+      equal(refused.message, "An address has a state or province.");
+    }
+
+    equal(listOrders({ email }).total, 0);
+
+    // The region the rate names is charged its rate.
+    checkoutPlace(cart, form(place.region.toLowerCase()));
+    equal(taxOf(), [464]);
+
+    // Another region is a region: it is charged the country's own rate,
+    // which this merchant has not set, and then has.
+    checkoutPlace(cart, form("ELSEWHERE"));
+    equal(taxOf(), []);
+
+    saveTaxRate({ country: place.country, name: "National tax", rateBasisPoints: 100 });
+
+    checkoutPlace(cart, form("ELSEWHERE"));
+    equal(taxOf(), [64]);
+
+    checkoutPlace(cart, form(place.region));
+    equal(taxOf(), [64, 464]);
+
+    // With the country's rate set, no region is still refused, so the
+    // region's rate is not left out by omission.
+    assert(throws(() => checkoutPlace(cart, form(null))) instanceof ValidationError);
   });
 
   test("the account pages refuse when nobody is signed in, and when the app names no user", () => {
