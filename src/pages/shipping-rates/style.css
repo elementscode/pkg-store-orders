@@ -1,15 +1,21 @@
 @layer reset, tokens, base, components, templates, utilities, overrides;
 
 @layer templates {
-  .store-orders-rates-name {
-    color: var(--ink);
-    font-weight: var(--weight-medium);
+  /* The price of a rate, written before the row's buttons. Its digits are
+     one width and it keeps room for "No charge", so the prices of every
+     row end at one edge. */
+  .store-orders-rates-price {
+    min-width: 5.5rem;
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+    white-space: nowrap;
   }
 
-  .store-orders-rates-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--space-1);
+  /* Whether a checkout offers the rate. It keeps room for "Not offered",
+     so the buttons of every row start at one edge. */
+  .store-orders-rates-status {
+    display: inline-flex;
+    min-width: 6.5rem;
   }
 
   /* The form stops under the app's top bar when Edit brings it into view. */

@@ -6,10 +6,24 @@
     width: 10.5rem;
   }
 
-  /* The customer's name over the email address, in one cell. */
+  /* The customer's cell takes the room the other columns leave, and never
+     less than a short name needs. The other columns keep the width of
+     their content. */
+  .store-orders-list-customer {
+    width: 100%;
+    min-width: 12rem;
+    max-width: 0;
+  }
+
+  /* The customer's name over the email address, in one cell. A name or an
+     address longer than the cell ends in an ellipsis and is whole in its
+     title, so one long address never makes the table wider than the page. */
   .store-orders-list-name,
   .store-orders-list-email {
     display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .store-orders-list-email {

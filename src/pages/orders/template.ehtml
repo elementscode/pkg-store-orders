@@ -168,9 +168,9 @@ function submitFilters(e: Event): void {
                 <a class="link-action" href={links.order(order.number)}>#{order.number}</a>
               </TableCell>
               <TableCell>{formatDay(order.placedAt)}</TableCell>
-              <TableCell>
-                <span class="store-orders-list-name">{order.customerName}</span>
-                <span class="store-orders-list-email">{order.email}</span>
+              <TableCell class="store-orders-list-customer">
+                <span class="store-orders-list-name" title={order.customerName}>{order.customerName}</span>
+                <span class="store-orders-list-email" title={order.email}>{order.email}</span>
               </TableCell>
               <TableCell>
                 <PaymentBadge status={order.paymentStatus} canceled={order.canceledAt !== null} />

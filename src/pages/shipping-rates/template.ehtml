@@ -9,15 +9,15 @@ import {
 import { Badge } from "@elements/ui/badge";
 import { focusFirst, tabbables } from "@elements/ui/behaviors";
 import { Button } from "@elements/ui/button";
+import { Empty } from "@elements/ui/empty";
 import { Field } from "@elements/ui/field";
 import { FormFooter, FormRow, FormSection } from "@elements/ui/form-section";
 import { Input } from "@elements/ui/input";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@elements/ui/item";
 import { NumberInput } from "@elements/ui/number-input";
 import { PageHeader } from "@elements/ui/page-header";
 import { Switch } from "@elements/ui/switch";
-import { Table, TableCell, TableHead } from "@elements/ui/table";
-import { TableFrame } from "@elements/ui/table-frame";
-import { ShippingRate, counted, formatMoney } from "../../models";
+import { ShippingRate, formatMoney } from "../../models";
 import { deleteShippingRate, updateShippingRate } from "../../rpc";
 
 const FORM_ID = "store-orders-rates-form";
@@ -105,19 +105,20 @@ function countriesOf(text: string): string[] {
     .filter((code) => code !== "");
 }
 
+/* Where a rate ships, on the first quiet line under its name. */
 function shipsTo(rate: ShippingRate): string {
-  return rate.countries.length === 0 ? "Everywhere" : rate.countries.join(", ");
+  return rate.countries.length === 0 ? "Ships everywhere" : `Ships to ${rate.countries.join(", ")}`;
 }
 
-/* The order subtotals a rate applies to, "$100.00 and up". */
+/* The order subtotals a rate applies to, on the second quiet line: "Subtotal $100.00 and up". */
 function ordersOf(rate: ShippingRate, currency: string): string {
   const from = formatMoney(rate.minOrderCents, currency);
 
   if (rate.maxOrderCents === null) {
-    return rate.minOrderCents === 0 ? "Any subtotal" : `${from} and up`;
+    return rate.minOrderCents === 0 ? "Any subtotal" : `Subtotal ${from} and up`;
   }
 
-  return `${from} to ${formatMoney(rate.maxOrderCents, currency)}`;
+  return `Subtotal ${from} to ${formatMoney(rate.maxOrderCents, currency)}`;
 }
 
 function priceOf(rate: ShippingRate, currency: string): string {
@@ -233,7 +234,7 @@ function removeNow(state: RatesState, e: MouseEvent): void {
 }
 
 /**
- * The shipping rates of the store: a table of the rates, and a form that
+ * The shipping rates of the store: a list of the rates, and a form that
  * adds one or changes the one whose Edit button was pressed. A rate has a
  * name, the countries it ships to (two letter codes, or none for
  * everywhere), the order subtotals it applies to, its price, its place in
@@ -251,53 +252,36 @@ function removeNow(state: RatesState, e: MouseEvent): void {
       description="A checkout offers the active rates that ship to the address and fit the order's subtotal."
     />
 
-    <TableFrame
-      total={state.rates.length}
-      pageSize={Math.max(state.rates.length, 1)}
-      rangeText={() => counted(state.rates.length, "rate", "rates")}
-      emptyTitle="No shipping rates yet"
-      emptyDescription="A checkout needs a rate to ship an order. Add the first one below."
-    >
-      <Table label="Shipping rates">
-        <table>
-          <thead>
-            <tr>
-              <TableHead>Name</TableHead>
-              <TableHead>Ships to</TableHead>
-              <TableHead>Order subtotal</TableHead>
-              <TableHead align="end">Price</TableHead>
-              <TableHead>Checkout</TableHead>
-              <TableHead align="end">
-                <span class="sr-only">Edit or remove</span>
-              </TableHead>
-            </tr>
-          </thead>
-          <tbody>
-            <tr e:for={rate of state.rates} e:key={(each) => each.id}>
-              <TableCell>
-                <span class="store-orders-rates-name">{rate.name}</span>
-              </TableCell>
-              <TableCell>{shipsTo(rate)}</TableCell>
-              <TableCell>{ordersOf(rate, data.currency)}</TableCell>
-              <TableCell align="end">{priceOf(rate, data.currency)}</TableCell>
-              <TableCell>
-                <Badge variant={rate.active ? "success" : "neutral"} dot>
-                  {rate.active ? "Offered" : "Not offered"}
-                </Badge>
-              </TableCell>
-              <TableCell align="end">
-                <div class="store-orders-rates-actions">
-                  <Button variant="ghost" size="sm" onclick={() => edit(state, rate)}>Edit</Button>
-                  <Button variant="ghost" size="sm" onclick={() => askRemove(state, rate)}>
-                    Remove
-                  </Button>
-                </div>
-              </TableCell>
-            </tr>
-          </tbody>
-        </table>
-      </Table>
-    </TableFrame>
+    <Empty
+      e:if={state.rates.length === 0}
+      variant="outline"
+      title="No shipping rates yet"
+      description="A checkout needs a rate to ship an order. Add the first one below."
+    />
+
+    <ItemGroup e:else gap label="Shipping rates">
+      <Item e:for={rate of state.rates} e:key={(each) => each.id} variant="outline" size="sm">
+        <ItemContent>
+          <ItemTitle>{rate.name}</ItemTitle>
+          <ItemDescription>{shipsTo(rate)}</ItemDescription>
+          <ItemDescription>{ordersOf(rate, data.currency)}</ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          <span class="store-orders-rates-price">{priceOf(rate, data.currency)}</span>
+          <span class="store-orders-rates-status">
+            <Badge variant={rate.active ? "success" : "neutral"} dot>
+              {rate.active ? "Offered" : "Not offered"}
+            </Badge>
+          </span>
+          <Button variant="ghost" size="sm" aria-label={`Edit ${rate.name}`} onclick={() => edit(state, rate)}>
+            Edit
+          </Button>
+          <Button variant="ghost" size="sm" aria-label={`Remove ${rate.name}`} onclick={() => askRemove(state, rate)}>
+            Remove
+          </Button>
+        </ItemActions>
+      </Item>
+    </ItemGroup>
 
     <form id={FORM_ID} class="store-orders-rates-form" novalidate onsubmit={() => save(state)}>
       <FormSection

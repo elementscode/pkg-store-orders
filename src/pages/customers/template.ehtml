@@ -77,11 +77,15 @@ import { counted, formatDay, formatMoney, listQuery } from "../../models";
           </thead>
           <tbody>
             <tr e:for={customer of data.list.customers} e:key={(each) => each.email}>
-              <TableCell>
-                <a class="link-action store-orders-customers-name" href={links.ordersOf(customer.email)}>
+              <TableCell class="store-orders-customers-customer">
+                <a
+                  class="link-action store-orders-customers-name"
+                  href={links.ordersOf(customer.email)}
+                  title={customer.name}
+                >
                   {customer.name}
                 </a>
-                <span class="store-orders-customers-email">{customer.email}</span>
+                <span class="store-orders-customers-email" title={customer.email}>{customer.email}</span>
               </TableCell>
               <TableCell align="end">{customer.orders}</TableCell>
               <TableCell align="end">{formatMoney(customer.spentCents, data.currency)}</TableCell>

@@ -7,16 +7,16 @@ import {
   AlertDialogFooter,
 } from "@elements/ui/alert-dialog";
 import { Button } from "@elements/ui/button";
+import { Empty } from "@elements/ui/empty";
 import { Field } from "@elements/ui/field";
 import { FormFooter, FormRow, FormSection } from "@elements/ui/form-section";
 import { Input } from "@elements/ui/input";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@elements/ui/item";
 import { NativeSelect } from "@elements/ui/native-select";
 import { NumberInput } from "@elements/ui/number-input";
 import { PageHeader } from "@elements/ui/page-header";
 import { Switch } from "@elements/ui/switch";
-import { Table, TableCell, TableHead } from "@elements/ui/table";
-import { TableFrame } from "@elements/ui/table-frame";
-import { Country, TaxRate, counted, formatRate } from "../../models";
+import { Country, TaxRate, formatRate } from "../../models";
 import { deleteTaxRate, updateTaxRate } from "../../rpc";
 
 const FORM_ID = "store-orders-tax-form";
@@ -116,6 +116,14 @@ function placeName(countries: Country[], rate: TaxRate): string {
   const country = countryName(countries, rate.country);
 
   return rate.region === null ? country : `${regionName(countries, rate)}, ${country}`;
+}
+
+/* Where a rate is charged and on what, on the quiet line under its name:
+   "California, United States · Charged on items and shipping". */
+function chargedOn(countries: Country[], rate: TaxRate): string {
+  const on = rate.appliesToShipping ? "Charged on items and shipping" : "Charged on items";
+
+  return `${placeName(countries, rate)} · ${on}`;
 }
 
 /* Every country the form lists, and the form's own when the list lacks it. */
@@ -254,7 +262,7 @@ function removeNow(state: RatesState, e: MouseEvent, countries: Country[]): void
 }
 
 /**
- * The tax rates of the store: a table of the rates, and a form that adds
+ * The tax rates of the store: a list of the rates, and a form that adds
  * one or changes the one whose Edit button was pressed. A rate has a
  * country, a region or none for the whole country, the name an order
  * shows, the rate as a percent and whether it is charged on shipping too.
@@ -272,53 +280,35 @@ function removeNow(state: RatesState, e: MouseEvent, countries: Country[]): void
       description="An order is charged the rate of its country and the rate of its region, each on its own line."
     />
 
-    <TableFrame
-      total={state.rates.length}
-      pageSize={Math.max(state.rates.length, 1)}
-      rangeText={() => counted(state.rates.length, "rate", "rates")}
-      emptyTitle="No tax rates yet"
-      emptyDescription="Orders are charged no tax until a rate is added below."
-    >
-      <Table label="Tax rates">
-        <table>
-          <thead>
-            <tr>
-              <TableHead>Name</TableHead>
-              <TableHead>Country</TableHead>
-              <TableHead>Region</TableHead>
-              <TableHead align="end">Rate</TableHead>
-              <TableHead>Charged on</TableHead>
-              <TableHead align="end">
-                <span class="sr-only">Edit or remove</span>
-              </TableHead>
-            </tr>
-          </thead>
-          <tbody>
-            <tr e:for={rate of state.rates} e:key={(each) => each.id}>
-              <TableCell>
-                <span class="store-orders-tax-name">{rate.name}</span>
-              </TableCell>
-              <TableCell>{countryName(data.countries, rate.country)}</TableCell>
-              <TableCell>{regionName(data.countries, rate)}</TableCell>
-              <TableCell align="end">{formatRate(rate.rateBasisPoints)}</TableCell>
-              <TableCell>{rate.appliesToShipping ? "Items and shipping" : "Items"}</TableCell>
-              <TableCell align="end">
-                <div class="store-orders-tax-actions">
-                  <Button variant="ghost" size="sm" onclick={() => edit(state, rate)}>Edit</Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onclick={() => askRemove(state, rate, data.countries)}
-                  >
-                    Remove
-                  </Button>
-                </div>
-              </TableCell>
-            </tr>
-          </tbody>
-        </table>
-      </Table>
-    </TableFrame>
+    <Empty
+      e:if={state.rates.length === 0}
+      variant="outline"
+      title="No tax rates yet"
+      description="Orders are charged no tax until a rate is added below."
+    />
+
+    <ItemGroup e:else gap label="Tax rates">
+      <Item e:for={rate of state.rates} e:key={(each) => each.id} variant="outline" size="sm">
+        <ItemContent>
+          <ItemTitle>{rate.name}</ItemTitle>
+          <ItemDescription>{chargedOn(data.countries, rate)}</ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          <span class="store-orders-tax-rate">{formatRate(rate.rateBasisPoints)}</span>
+          <Button variant="ghost" size="sm" aria-label={`Edit ${rate.name}`} onclick={() => edit(state, rate)}>
+            Edit
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={`Remove ${rate.name}`}
+            onclick={() => askRemove(state, rate, data.countries)}
+          >
+            Remove
+          </Button>
+        </ItemActions>
+      </Item>
+    </ItemGroup>
 
     <form
       id={FORM_ID}
