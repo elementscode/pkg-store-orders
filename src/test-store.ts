@@ -191,7 +191,7 @@ export const LINKS = {
   order: (number: number) => `/t-orders/${number}`,
   orders: "/t-orders",
   ordersOf: (email: string) => `/t-orders?q=${encodeURIComponent(email)}`,
-  cart: "/t-bag",
+  cart: "/t-cart",
   shop: "/t-shop",
 };
 

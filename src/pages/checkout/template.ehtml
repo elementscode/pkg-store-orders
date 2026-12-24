@@ -205,11 +205,11 @@ function place(data: CheckoutData, state: CheckoutState): void {
   <div class="store-orders-checkout">
     <Empty
       e:if={data.lines.length === 0}
-      title="Your bag is empty"
-      description="Add something to your bag, then come back to check out."
+      title="Your cart is empty"
+      description="Add something to your cart, then come back to check out."
     >
       <EmptyContent e:if={links.cart !== null}>
-        <ButtonLink href={links.cart ?? ""} variant="primary">Go to your bag</ButtonLink>
+        <ButtonLink href={links.cart ?? ""} variant="primary">Go to your cart</ButtonLink>
       </EmptyContent>
     </Empty>
 

@@ -28,9 +28,9 @@ export type { CheckoutFields };
 
 /**
  * The link the checkout page takes from the app: the cart page, where a
- * shopper with an empty bag is sent. "Continue to payment" sends the
+ * shopper with an empty cart is sent. "Continue to payment" sends the
  * browser to the address the app's startPayment hook returned. `cart` is
- * null in an app with no cart page: the empty checkout then says the bag is
+ * null in an app with no cart page: the empty checkout then says the cart is
  * empty and draws no button.
  */
 export interface CheckoutLinks {
@@ -124,7 +124,7 @@ function returnedNotice(token: unknown, pending: Order | null): string {
     return "";
   }
 
-  return "Your payment was not completed, and you have not been charged. Your bag is unchanged.";
+  return "Your payment was not completed, and you have not been charged. Your cart is unchanged.";
 }
 
 /* The draft of a cart's checkout form when the form starts with it: when

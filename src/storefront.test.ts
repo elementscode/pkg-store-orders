@@ -139,20 +139,20 @@ test("storefront", () => {
     const data = checkoutLoad(request({}), RESPONSE);
     const page = new Checkout({ data, links: LINKS }).toHtml();
 
-    assert(page.includes("Your bag is empty"), "the page says the cart is empty");
-    assert(page.includes("href='/t-bag'"), "the page links to the cart");
+    assert(page.includes("Your cart is empty"), "the page says the cart is empty");
+    assert(page.includes("href='/t-cart'"), "the page links to the cart");
     equal(strayAddresses(page), []);
     assert(!page.includes("Continue to payment"), "there is no button");
   });
 
-  test("an empty cart with no cart link says the bag is empty and draws no link", () => {
+  test("an empty cart with no cart link says the cart is empty and draws no link", () => {
     shop([]);
 
     const data = checkoutLoad(request({}), RESPONSE);
     const page = new Checkout({ data, links: { cart: null } }).toHtml();
 
-    assert(page.includes("Your bag is empty"), "the page says the cart is empty");
-    assert(!page.includes("Go to your bag"), "there is no button to the cart");
+    assert(page.includes("Your cart is empty"), "the page says the cart is empty");
+    assert(!page.includes("Go to your cart"), "there is no button to the cart");
     assert(!page.includes("href="), "the page has no link");
   });
 
