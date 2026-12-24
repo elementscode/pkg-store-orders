@@ -570,12 +570,23 @@ export interface CustomerList {
   total: number;
 }
 
-/** A plain row per order, for metrics. Days are "2026-12-01". paidOn is null for an unpaid order. */
+/**
+ * A plain row per order, for metrics. Days are "2026-12-01", each a
+ * calendar day on the app server's clock. paidOn is null for an unpaid
+ * order.
+ */
 export interface OrderFact {
   id: string;
   number: number;
   placedOn: string;
   paidOn: string | null;
+
+  /**
+   * The day of the first paid order of this order's email, which can be
+   * before the days asked for, or null when the email has none. A
+   * customer whose firstPaidOn is before a range had ordered before it.
+   */
+  firstPaidOn: string | null;
   canceled: boolean;
   email: string;
   userId: string | null;

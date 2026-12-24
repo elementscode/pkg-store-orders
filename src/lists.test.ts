@@ -216,6 +216,7 @@ test("lists", () => {
       number: order.number,
       placedOn: "2024-02-10",
       paidOn: "2024-02-11",
+      firstPaidOn: "2024-02-11",
       canceled: false,
       email,
       userId: null,
@@ -232,6 +233,68 @@ test("lists", () => {
     ]);
     equal(orderFacts("2024-02-16", "2024-02-28").filter((fact) => fact.email === email).length, 1);
     equal(lineFacts("2024-02-16", "2024-02-28").filter((fact) => fact.orderId === order.id), []);
+  });
+
+  test("orderFacts gives the day of a customer's first paid order, which can be before the days asked for", () => {
+    allowAll();
+
+    const place = makePlace();
+    const email = makeEmail();
+    const first = makeOrder(place, email, new Date(2023, 6, 4, 12, 0));
+    const later = makeOrder(place, email.toUpperCase(), new Date(2023, 8, 10, 12, 0));
+    const unpaid = makeOrder(place, makeEmail(), new Date(2023, 8, 10, 12, 0));
+
+    recordPayment(first.id, paymentOf(first), new Date(2023, 6, 5, 12, 0), { notify: false });
+    recordPayment(later.id, paymentOf(later), new Date(2023, 8, 10, 13, 0), { notify: false });
+
+    const facts = orderFacts("2023-09-01", "2023-09-30");
+    const fact = facts.find((each) => each.id === later.id);
+    const other = facts.find((each) => each.id === unpaid.id);
+
+    // The order of September is of a customer who first paid in July, and
+    // the address is the same customer however it is capitalized.
+    equal(fact?.paidOn, "2023-09-10");
+    equal(fact?.firstPaidOn, "2023-07-05");
+    equal(facts.some((each) => each.id === first.id), false);
+
+    // A customer who never paid has no first day.
+    equal([other?.paidOn, other?.firstPaidOn], [null, null]);
+  });
+
+  test("the day of an order is its calendar day on the server's clock, to the minute before midnight", () => {
+    allowAll();
+
+    const place = makePlace();
+    const email = makeEmail();
+    const lateAt = new Date(2022, 3, 9, 23, 59);
+    const earlyAt = new Date(2022, 3, 10, 0, 1);
+    const late = makeOrder(place, email, lateAt);
+    const early = makeOrder(place, email, earlyAt);
+
+    recordPayment(late.id, paymentOf(late), lateAt, { notify: false });
+    recordPayment(early.id, paymentOf(early), earlyAt, { notify: false });
+
+    const days = (from: string, to: string): [number, string, string | null][] => {
+      return orderFacts(from, to)
+        .filter((fact) => fact.email === email)
+        .map((fact) => [fact.number, fact.placedOn, fact.paidOn]);
+    };
+
+    equal(days("2022-04-09", "2022-04-09"), [[late.number, "2022-04-09", "2022-04-09"]]);
+    equal(days("2022-04-10", "2022-04-10"), [[early.number, "2022-04-10", "2022-04-10"]]);
+    equal(lineFacts("2022-04-09", "2022-04-09").filter((line) => line.orderId === early.id), []);
+    equal(lineFacts("2022-04-10", "2022-04-10").filter((line) => line.orderId === early.id).map((line) => line.day), [
+      "2022-04-10",
+      "2022-04-10",
+    ]);
+
+    // The order list's day filter counts the same days.
+    const listed = (day: string): number[] => {
+      return listOrders({ email, fromDay: day, toDay: day }).orders.map((order) => order.number);
+    };
+
+    equal(listed("2022-04-09"), [late.number]);
+    equal(listed("2022-04-10"), [early.number]);
   });
 });
 

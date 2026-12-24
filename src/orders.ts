@@ -24,6 +24,26 @@ import {
   trackingUrl,
 } from "./models";
 
+/*
+ * The time zone of the app server's clock, such as "America/Los_Angeles".
+ * The day of an order is its calendar day there, which is the day the app
+ * calls today, so an order paid at 4pm in Los Angeles on December 23 is an
+ * order of December 23 and not of the UTC day, which is already the 24th.
+ */
+function serverZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/* The instant a day such as "2026-12-01" starts on the app server's clock. */
+function startOf(day: string): Sql {
+  return sql`(${day}::date::timestamp at time zone ${serverZone()})`;
+}
+
+/* The instant the day after a day starts on the app server's clock. */
+function endOf(day: string): Sql {
+  return sql`((${day}::date + 1)::timestamp at time zone ${serverZone()})`;
+}
+
 /* The columns of an order a list shows, from the orderTotals view. */
 const SUMMARY_COLUMNS = sql`
   o.id,
@@ -374,11 +394,11 @@ function conditionsOf(filter: OrderFilter): Sql {
   }
 
   if (filter.fromDay) {
-    conditions.push(sql`o.placedAt >= ${filter.fromDay}::date`);
+    conditions.push(sql`o.placedAt >= ${startOf(filter.fromDay)}`);
   }
 
   if (filter.toDay) {
-    conditions.push(sql`o.placedAt < ${filter.toDay}::date + 1`);
+    conditions.push(sql`o.placedAt < ${endOf(filter.toDay)}`);
   }
 
   if (/^#?\d+$/.test(query)) {
@@ -496,17 +516,22 @@ export function customers(filter: CustomerFilter = {}): CustomerList {
 
 /**
  * A plain row for every order that was placed or paid from one day to
- * another, both included, for metrics. Days are "2026-12-01".
+ * another, both included, for metrics. Days are "2026-12-01", and each is
+ * a calendar day on the app server's clock. firstPaidOn is the day of the
+ * first paid order of the same email, which can be before fromDay.
  *
  * @server
  */
 export function orderFacts(fromDay: string, toDay: string): OrderFact[] {
+  const zone = serverZone();
+
   return db.query<OrderFact>`
     select
       o.id,
       o.number,
-      o.placedAt::date::text as placedOn,
-      o.paidAt::date::text as paidOn,
+      (o.placedAt at time zone ${zone})::date::text as placedOn,
+      (o.paidAt at time zone ${zone})::date::text as paidOn,
+      (f.firstPaidAt at time zone ${zone})::date::text as firstPaidOn,
       o.canceledAt is not null as canceled,
       o.email,
       o.userId,
@@ -517,8 +542,16 @@ export function orderFacts(fromDay: string, toDay: string): OrderFact[] {
       o.refundedCents,
       o.fulfillmentStatus = ${FulfillmentStatus.Fulfilled}::storeOrders.fulfillmentStatus as fulfilled
     from storeOrders.orderTotals o
-    where (o.placedAt >= ${fromDay}::date and o.placedAt < ${toDay}::date + 1)
-      or (o.paidAt >= ${fromDay}::date and o.paidAt < ${toDay}::date + 1)
+    left join (
+      select
+        lower(p.email) as email,
+        min(p.paidAt) as firstPaidAt
+      from storeOrders.orders p
+      where p.paidAt is not null
+      group by lower(p.email)
+    ) f on f.email = lower(o.email)
+    where (o.placedAt >= ${startOf(fromDay)} and o.placedAt < ${endOf(toDay)})
+      or (o.paidAt >= ${startOf(fromDay)} and o.paidAt < ${endOf(toDay)})
     order by
       o.placedAt,
       o.id
@@ -527,7 +560,8 @@ export function orderFacts(fromDay: string, toDay: string): OrderFact[] {
 
 /**
  * A plain row for every line of an order that was paid from one day to
- * another, both included, for metrics. day is the day the order was paid.
+ * another, both included, for metrics. day is the day the order was paid,
+ * on the app server's clock.
  *
  * @server
  */
@@ -535,7 +569,7 @@ export function lineFacts(fromDay: string, toDay: string): LineFact[] {
   return db.query<LineFact>`
     select
       l.orderId,
-      o.paidAt::date::text as day,
+      (o.paidAt at time zone ${serverZone()})::date::text as day,
       l.variantId,
       l.title,
       l.variantTitle,
@@ -548,8 +582,8 @@ export function lineFacts(fromDay: string, toDay: string): LineFact[] {
       l.amountCents
     from storeOrders.lines l
     join storeOrders.orders o on o.id = l.orderId
-    where o.paidAt >= ${fromDay}::date
-      and o.paidAt < ${toDay}::date + 1
+    where o.paidAt >= ${startOf(fromDay)}
+      and o.paidAt < ${endOf(toDay)}
     order by
       o.paidAt,
       l.orderId,

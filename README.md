@@ -354,7 +354,7 @@ Server functions of `@elements/store-orders`. None calls `authorize`: the
 | `listOrders(filter?: OrderFilter): OrderList` | One page of orders, newest first, as `{ orders, total }`. |
 | `ordersOfUser(userId: string): OrderSummary[]` | Every order of a user, newest first. |
 | `customers(filter?: CustomerFilter): CustomerList` | One row for each email address, as `{ customers, total }`. |
-| `orderFacts(fromDay, toDay): OrderFact[]`, `lineFacts(fromDay, toDay): LineFact[]` | A plain row for each order placed or paid, and for each line of an order paid, in the days given. |
+| `orderFacts(fromDay, toDay): OrderFact[]`, `lineFacts(fromDay, toDay): LineFact[]` | A plain row for each order placed or paid, and for each line of an order paid, in the days given. A day is a calendar day on the app server's clock. An order's row has `firstPaidOn`, the day of the first paid order of its email, which can be before the days given: a metrics hook maps it to the day a customer first ordered. |
 | `linkOrdersToUser(email: string, userId: string): number` | Gives the guest orders of an email address to a user. The package does not call it: the app calls it after a shopper signs up. |
 | `saveShippingRate(input: ShippingRateInput): ShippingRate`, `listShippingRates()`, `removeShippingRate(id)` | Adds or changes a shipping rate, lists every rate, removes one. |
 | `saveTaxRate(input: TaxRateInput): TaxRate`, `listTaxRates()`, `removeTaxRate(id)` | Adds or changes a tax rate, lists every rate, removes one. |
