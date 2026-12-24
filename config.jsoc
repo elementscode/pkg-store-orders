@@ -1,7 +1,7 @@
 {
   name: "@elements/store-orders",
-  description: "Checkout and orders for an online store: payment through the app's payment hooks, shipments, refunds, shipping and tax rates, and the merchant's and the shopper's order pages.",
-  keywords: ["shop", "e-commerce", "ecommerce", "fulfillment", "purchases", "delivery", "order confirmation", "place an order"],
+  description: "Checkout and orders for an online store, or shop: payment through the app's payment hooks, shipments, refunds, shipping and tax rates, and the merchant's and the shopper's order pages.",
+  keywords: ["e-commerce", "ecommerce", "fulfillment", "purchases", "delivery", "order confirmation", "place an order"],
   version: "0.1.0",
 
   package: {
