@@ -6,7 +6,7 @@ import { Carrier, OrderEventKind, PaymentStatus } from "./models";
 import { findOrder, listOrders } from "./orders";
 import { fulfillOrder } from "./rpc";
 import { placeOrder, recordPayment } from "./services";
-import { Place, addressIn, makeEmail, makeOrder, makePlace, paymentOf, twoLines } from "./test-store";
+import { Place, addressIn, makeEmail, makeOrder, makePlace, paymentOf, removeLeftovers, twoLines } from "./test-store";
 
 /* This file's tests commit, because a rollback inside a test's own
    transaction would prove nothing: each test checks that a hook that
@@ -50,6 +50,8 @@ async function rejection(run: () => unknown): Promise<Error | null> {
 
 test("hooks that reject", () => {
   test("an async onPlaced that rejects refuses the order, and no order is written", async () => {
+    removeLeftovers();
+
     configure({}, {
       authorize: () => true,
       onPlaced: async () => {

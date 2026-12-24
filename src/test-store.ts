@@ -1,3 +1,4 @@
+import { db } from "@elements/app";
 import { configure, StoreOrdersHooks } from "./configure";
 import { Address, Order, OrderLineInput, PaidResult, PaymentUrls, ShippingRate } from "./models";
 import { saveShippingRate, saveTaxRate } from "./rates";
@@ -15,6 +16,44 @@ const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 function letter(): string {
   return LETTERS[Math.floor(Math.random() * LETTERS.length)];
+}
+
+/**
+ * Deletes the orders and the rates that a test file which commits left in
+ * the test database. Such a file deletes its own rows when a test ends, but
+ * a worker stopped in the middle of a test never gets to that, and its place
+ * and its email are random, so no later run names them. A committed rate is
+ * read by every test whose made-up country has the same letter, which then
+ * gets that rate where it expected its own. Only a file with `@test
+ * tx=false` calls this, first in each test: it runs while no other test file
+ * is running, so every committed order of a test email and every committed
+ * rate of a made-up country is a leftover.
+ */
+export function removeLeftovers(): void {
+  db.query`
+    delete from storeOrders.fulfillments
+    where orderId in (
+      select id
+      from storeOrders.orders
+      where email like 'ada.%@test.dev'
+    )
+  `;
+
+  db.query`
+    delete from storeOrders.orders
+    where email like 'ada.%@test.dev'
+  `;
+
+  db.query`
+    delete from storeOrders.shippingRates
+    where cardinality(countries) = 1
+      and countries[1] ~ '^X[A-Z]$'
+  `;
+
+  db.query`
+    delete from storeOrders.taxRates
+    where country ~ '^X[A-Z]$'
+  `;
 }
 
 /**

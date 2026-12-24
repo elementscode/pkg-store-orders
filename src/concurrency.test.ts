@@ -11,7 +11,7 @@ import { db, test, equal } from "@elements/app";
 import { Carrier } from "./models";
 import { findOrder } from "./orders";
 import { fulfill, placeOrder } from "./services";
-import { Place, addressIn, allowAll, makeEmail, makePlace, twoLines } from "./test-store";
+import { Place, addressIn, allowAll, makeEmail, makePlace, removeLeftovers, twoLines } from "./test-store";
 
 const RACERS = 8;
 
@@ -65,6 +65,7 @@ async function errorOf(racer: () => Promise<unknown>): Promise<string | null> {
 test("store orders under concurrency", () => {
   test("shipments of one order that name its lines in opposite orders, recorded at once, all finish", async () => {
     allowAll();
+    removeLeftovers();
 
     const place = makePlace();
     const email = makeEmail();
