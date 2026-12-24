@@ -216,6 +216,8 @@ test("test payment", () => {
           amountCents: order.totalCents,
           feeCents: 0,
           paidAt: new Date(),
+          orderId: order.id,
+          currency: order.currency,
         };
       },
     });

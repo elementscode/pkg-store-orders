@@ -21,6 +21,7 @@ import {
   AddressKind,
   CARRIERS,
   COUNTRIES,
+  ConfirmedPayment,
   Fulfillment,
   FulfillInput,
   LineQuantity,
@@ -590,8 +591,10 @@ export function beginPayment(orderId: string, mode: PaymentMode = paymentMode())
  * Called when the payment vendor sends the shopper back. It asks the app's
  * `confirmPayment` hook about the payment with the vendor's id, and records
  * the payment when the hook says it was made. It returns the order, paid
- * or not. The hook is given the order, so it can refuse a payment that was
- * made for another one. With no payment hooks nothing is asked and nothing
+ * or not. The payment is recorded only when the hook's answer names this
+ * order, its currency and its total: an answer of "paid" for another
+ * order, another amount or another currency records nothing. With no
+ * payment hooks nothing is asked and nothing
  * is recorded, whatever the vendor's id says: no address pays an order.
  * mode is how the app's orders are paid, and is paymentMode() when left
  * out.
@@ -611,11 +614,28 @@ export function confirmReturn(
 
   const paid = confirmPayment(vendorId, order);
 
-  if (!paid.paid) {
+  if (!paid.paid || !isPaymentOf(paid, order)) {
     return order;
   }
 
   return recordPayment(order.id, paid);
+}
+
+/*
+ * Whether a payment the app's confirmPayment hook answered is this order's:
+ * it names the order by its id, is in the order's currency, and is for the
+ * order's stored total. The package checks all three itself before it marks
+ * the order paid, so a hook that answers "paid" with the payment of
+ * another order, another amount or another currency pays nothing.
+ */
+function isPaymentOf(paid: ConfirmedPayment, order: Order): boolean {
+  const currency = typeof paid.currency === "string" ? paid.currency.toUpperCase() : "";
+
+  return (
+    paid.orderId === order.id &&
+    currency === order.currency.toUpperCase() &&
+    paid.amountCents === order.totalCents
+  );
 }
 
 /**

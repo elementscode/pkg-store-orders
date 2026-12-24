@@ -5,7 +5,7 @@ import {
   OrderConfirmationData,
   OrderLineInput,
   OrderShippedData,
-  PaidResult,
+  ConfirmedPayment,
   PaymentUrls,
   PlacedContext,
   Refund,
@@ -90,10 +90,15 @@ export interface StoreOrdersHooks {
 
   /**
    * Asks the payment vendor whether the payment with the vendor's id was
-   * made. It is given the order the shopper returned for, so it can refuse a
-   * payment that was made for another one.
+   * made. It answers what the vendor recorded: the id of the order the
+   * payment was made for, its currency and its amount. The package marks
+   * the order the shopper returned for paid only when the answer names that
+   * order, its currency and its total.
    */
-  confirmPayment?: (vendorId: string, order: Order) => PaidResult | Promise<PaidResult>;
+  confirmPayment?: (
+    vendorId: string,
+    order: Order,
+  ) => ConfirmedPayment | Promise<ConfirmedPayment>;
 
   /** Refunds an amount of an order's payment at the payment vendor. */
   refundPayment?: (order: Order, amountCents: number) => RefundResult | Promise<RefundResult>;
@@ -385,12 +390,15 @@ export function hasPaymentHooks(): boolean {
  * @server
  * @redirect to=confirmPaymentAsync
  */
-export function confirmPayment(vendorId: string, order: Order): PaidResult {
+export function confirmPayment(vendorId: string, order: Order): ConfirmedPayment {
   throw redirected("confirmPayment");
 }
 
 /** @server */
-export async function confirmPaymentAsync(vendorId: string, order: Order): Promise<PaidResult> {
+export async function confirmPaymentAsync(
+  vendorId: string,
+  order: Order,
+): Promise<ConfirmedPayment> {
   if (!hooks.confirmPayment) {
     throw missing("confirmPayment");
   }

@@ -210,7 +210,7 @@ through them, and its test payment is closed.
   startPayment: (order: Order, urls: PaymentUrls): Promise<{ url: string }> => {
     return vendor.startPayment(order, urls);
   },
-  confirmPayment: (vendorId: string, order: Order): Promise<PaidResult> => {
+  confirmPayment: (vendorId: string, order: Order): Promise<ConfirmedPayment> => {
     return vendor.confirmPayment(vendorId, order);
   },
   refundPayment: (order: Order, amountCents: number): Promise<RefundResult> => {
@@ -219,8 +219,11 @@ through them, and its test payment is closed.
 ```
 
 `vendor` is the app's own file that calls the payment vendor's API.
-`confirmPayment` answers `paid: true` only for a payment the vendor says
-was made for that order and that amount. The store scaffold has the four
+`confirmPayment` answers the vendor's record of the payment: a `PaidResult`
+with `orderId`, the id of the order the vendor says the payment was made
+for, and `currency`. The package marks the order paid only when the answer
+says `paid` and names that order, its currency and its total. The store
+scaffold has the four
 functions for Stripe Checkout, with a webhook, in its
 `app/shared/payment.ts`. `elements scaffold show store` describes the
 scaffold.
@@ -356,7 +359,7 @@ two email hooks are called after the transaction commits.
 | `cartToken` | `(req: Request) => string \| null \| Promise<string \| null>` | By the checkout page's `load`, for `data.cartToken`. |
 | `paymentUrls` | `(order: Order) => PaymentUrls \| Promise<PaymentUrls>` | By `beginPayment`. `successUrl` is the app's route of the `checkout-return` page with `?order=<token>`, and `cancelUrl` is its route of the `checkout` page with `?canceled=<token>`. Both are absolute URLs. |
 | `startPayment` | `(order: Order, urls: PaymentUrls) => { url: string } \| Promise<{ url: string }>` | By `beginPayment`. It returns the payment page's address, and has the vendor add its id of the payment to `urls.successUrl` as `&reference=`. |
-| `confirmPayment` | `(vendorId: string, order: Order) => PaidResult \| Promise<PaidResult>` | By `confirmReturn`, with the order the shopper returned for, so the hook can refuse a payment made for another order. |
+| `confirmPayment` | `(vendorId: string, order: Order) => ConfirmedPayment \| Promise<ConfirmedPayment>` | By `confirmReturn`, with the order the shopper returned for. `confirmReturn` records the payment only when the answer's `orderId`, `currency` and `amountCents` are that order's. |
 | `refundPayment` | `(order: Order, amountCents: number) => RefundResult \| Promise<RefundResult>` | By `refund`, before the refund is written. With no hook the refund is only recorded. |
 | `onPlaced` | `(order: Order, context: { cartToken: string \| null }) => unknown` | Inside `placeOrder`'s transaction. A throw refuses the order. |
 | `onPaid` | `(order: Order) => unknown` | Inside `recordPayment`'s transaction. |

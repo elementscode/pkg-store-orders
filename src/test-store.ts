@@ -1,6 +1,6 @@
 import { db, session } from "@elements/app";
 import { configure, StoreOrdersHooks } from "./configure";
-import { Address, Order, OrderLineInput, PaidResult, PaymentUrls, ShippingRate } from "./models";
+import { Address, ConfirmedPayment, Order, OrderLineInput, PaidResult, PaymentUrls, ShippingRate } from "./models";
 import { saveShippingRate, saveTaxRate } from "./rates";
 import { placeOrder, recordPayment } from "./services";
 
@@ -167,6 +167,11 @@ export function paymentOf(order: Order): PaidResult {
     feeCents: 252,
     paidAt: new Date(),
   };
+}
+
+/** A payment of an order's whole total, as an app's confirmPayment hook answers it. */
+export function confirmedOf(order: Order): ConfirmedPayment {
+  return { ...paymentOf(order), orderId: order.id, currency: order.currency };
 }
 
 export function makePaidOrder(place: Place, email: string = makeEmail()): Order {

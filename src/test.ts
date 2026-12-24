@@ -26,6 +26,7 @@ import {
   allowAll,
   makeEmail,
   makeOrder,
+  confirmedOf,
   makePaidOrder,
   makePlace,
   paymentOf,
@@ -378,7 +379,7 @@ test("store orders", () => {
         confirmPayment: async (vendorId, order) => {
           asked = vendorId;
 
-          return { ...paymentOf(order), vendorId };
+          return { ...confirmedOf(order), vendorId };
         },
       });
 
@@ -391,23 +392,68 @@ test("store orders", () => {
       equal(confirmReturn(order.token, "pay_123").paidCents, order.totalCents);
     });
 
-    test("confirmReturn leaves the order unpaid when the hook says so, and refuses a smaller payment", () => {
-      allowAll({
-        confirmPayment: (vendorId, order) => {
-          const amountCents = vendorId === "short" ? 100 : order.totalCents;
+    test("confirmReturn pays nothing when the hook says paid for another order, another amount or another currency", () => {
+      const place = makePlace();
+      let paidHooks = 0;
 
-          return { ...paymentOf(order), vendorId, amountCents, paid: vendorId === "short" };
+      // A hook that answers "paid" whatever it is asked, with what the
+      // vendor's record of the payment says: the reference picks the record.
+      allowAll({
+        onPaid: () => {
+          paidHooks += 1;
+        },
+        confirmPayment: (vendorId, order) => {
+          const record = confirmedOf(order);
+
+          switch (vendorId) {
+            case "open":
+              return { ...record, vendorId, paid: false };
+
+            case "another-order":
+              return { ...record, vendorId, orderId: other.id };
+
+            case "no-order":
+              return { ...record, vendorId, orderId: "" };
+
+            case "short":
+              return { ...record, vendorId, amountCents: 100 };
+
+            case "over":
+              return { ...record, vendorId, amountCents: order.totalCents + 1 };
+
+            case "another-currency":
+              return { ...record, vendorId, currency: "JPY" };
+
+            case "no-currency":
+              return { ...record, vendorId, currency: undefined as unknown as string };
+
+            default:
+              return { ...record, vendorId };
+          }
         },
       });
 
-      const order = makeOrder(makePlace());
+      const order = makeOrder(place);
+      const other = makePaidOrder(place);
 
-      equal(confirmReturn(order.token, "open").paymentStatus, PaymentStatus.Pending);
+      paidHooks = 0;
 
-      const short = throws(() => confirmReturn(order.token, "short"));
+      const references = ["open", "another-order", "no-order", "short", "over", "another-currency", "no-currency"];
 
-      assert(short instanceof ValidationError, `got ${short}`);
-      equal(findOrder(order.id).paymentStatus, PaymentStatus.Pending);
+      for (const reference of references) {
+        equal(confirmReturn(order.token, reference).paymentStatus, PaymentStatus.Pending, reference);
+      }
+
+      const after = findOrder(order.id);
+
+      equal(after.paymentStatus, PaymentStatus.Pending);
+      equal(after.vendorId, null);
+      equal(kinds(after), [OrderEventKind.Placed]);
+      equal(paidHooks, 0);
+
+      // The order's own payment, in its currency whatever the case, pays it.
+      equal(confirmReturn(order.token, "right").paymentStatus, PaymentStatus.Paid);
+      equal(paidHooks, 1);
     });
 
     test("cancelOrder cancels an unpaid order once and refuses a paid one", () => {

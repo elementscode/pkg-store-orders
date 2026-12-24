@@ -45,6 +45,7 @@ import {
   Place,
   RETURN_LINKS,
   addressIn,
+  confirmedOf,
   makeEmail,
   makeOrder,
   makePaidOrder,
@@ -759,10 +760,10 @@ test("storefront", () => {
     shop(twoLines(), {
       confirmPayment: (vendorId, order) => {
         if (vendorId === "wrong") {
-          return { ...paymentOf(order), vendorId, amountCents: 1 };
+          return { ...confirmedOf(order), vendorId, amountCents: 1 };
         }
 
-        return { ...paymentOf(order), vendorId };
+        return { ...confirmedOf(order), vendorId };
       },
     });
 
