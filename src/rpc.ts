@@ -56,6 +56,10 @@ import { NoPaymentProviderError, paymentMode } from "./test-payment";
 export function fulfillOrder(orderId: string, input: FulfillInput): MerchantOrder {
   authorize(StoreOrdersAction.Fulfill);
 
+  // The order comes back whole, so its reader's action is asked too,
+  // before anything is written.
+  authorize(StoreOrdersAction.Read);
+
   fulfill(orderId, {
     lines: input?.lines,
     carrier: input?.carrier,
@@ -74,6 +78,10 @@ export function fulfillOrder(orderId: string, input: FulfillInput): MerchantOrde
  */
 export function refundOrder(orderId: string, input: RefundInput): MerchantOrder {
   authorize(StoreOrdersAction.Refund);
+
+  // The order comes back whole, so its reader's action is asked too,
+  // before anything is written.
+  authorize(StoreOrdersAction.Read);
 
   refund(orderId, {
     lines: input?.lines,

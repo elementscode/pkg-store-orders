@@ -486,8 +486,8 @@ for a shipment. `elements man email` covers sending in development.
 | `Shop` | The `checkout`, `checkout-return`, `test-payment` and `confirmation` pages, `checkoutQuote`, `checkoutSaveDraft`, `checkoutPlace`, `checkoutPayTest`, `checkoutCancel`. |
 | `ReadOwn` | The `account-orders` and `account-order` pages. |
 | `Read` | The `orders`, `order` and `customers` pages. |
-| `Fulfill` | `fulfillOrder`, and the Fulfill button of the `order` page. |
-| `Refund` | `refundOrder`, and the Refund button of the `order` page. |
+| `Fulfill` | `fulfillOrder`, which also asks `Read` because it returns the order, and the Fulfill button of the `order` page. |
+| `Refund` | `refundOrder`, which also asks `Read` because it returns the order, and the Refund button of the `order` page. |
 | `ManageSettings` | The `shipping-rates` and `tax-rates` pages, `updateShippingRate`, `deleteShippingRate`, `updateTaxRate`, `deleteTaxRate`. |
 
 ## Tables

@@ -214,6 +214,25 @@ test("authorize, settings and customers", () => {
     }
   });
 
+  test("a person who may ship or refund and may not read orders gets no order back, and nothing is written", () => {
+    allowAll();
+
+    const paid = makePaidOrder(makePlace());
+
+    configure({}, { authorize: (action) => action !== StoreOrdersAction.Read });
+
+    const shipping = throws(() => fulfillOrder(paid.id, { carrier: Carrier.Ups }));
+    const refunding = throws(() => refundOrder(paid.id, { reason: "", restock: false }));
+
+    assert(shipping instanceof ForbiddenError, `fulfillOrder: got ${shipping}`);
+    assert(refunding instanceof ForbiddenError, `refundOrder: got ${refunding}`);
+
+    const after = findOrder(paid.id);
+
+    equal(after.fulfillments.length, 0);
+    equal(after.refunds.length, 0);
+  });
+
   test("a hook that returns nothing is refused", () => {
     const nothing = (() => undefined) as unknown as () => boolean;
 
