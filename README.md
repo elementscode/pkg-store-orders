@@ -79,6 +79,7 @@ export default function route(req: Request, res: Response) {
 ```
 
 ```ehtml app/pages/checkout/template.ehtml
+import "#app/shared/styles/page.css";
 import type { CheckoutData } from "@elements/store-orders/pages/checkout";
 import { Checkout } from "@elements/store-orders/pages/checkout/template";
 
