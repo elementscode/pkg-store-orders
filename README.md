@@ -1,3 +1,5 @@
+![The orders page: each order's number, date, customer, payment and fulfillment state, item count and total, with filters.](.github/store-orders.png)
+
 # @elements/store-orders
 
 Orders for a store: the checkout, the order a customer places, its payment,
@@ -5,7 +7,13 @@ shipments and refunds, shipping and tax rates, two order emails, and the
 merchant's and the customer's order pages. An order copies its lines,
 addresses, shipping line and tax lines when it is placed.
 
-Its page: https://elements.dev/packages/@elements/store-orders
+Install [Elements](https://elements.dev), then add this package to your app:
+
+```bash Terminal
+elements install @elements/store-orders
+```
+
+Or tell your agent to add `@elements/store-orders` to your app.
 
 The app passes the lines of the shopper's cart and a payment: the app's
 `startPayment` hook sends the shopper to the payment page of the payment
